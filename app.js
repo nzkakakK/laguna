@@ -1,5 +1,6 @@
 import { CODES, SEV, norm, explain } from './codes.js';
-export const VERSION = 1;
+import { MODS, RENAULT, parse, base, hints } from './renault.js';
+export const VERSION = 2;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view'), dock = $('#dock'), sheet = $('#sheet');
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -108,13 +109,30 @@ function log() {
 }
 const allCodes = () => { const mine = db.codes.map(c => ({ ...c, mine: true, why: c.why || [] })), k = new Set(mine.map(c => c.code)); return [...mine, ...CODES.filter(c => !k.has(c.code))]; };
 const seen = code => db.log.filter(e => e.type === 'fault' && (e.codes || []).includes(code));
+// Wszystkie znaczenia kodu: własny opis, ogólne OBD i moduły Renault
+function lookup(code) {
+  const p = parse(code), mine = db.codes.find(c => c.code === code), gen = base(p.std);
+  return { p, mine: mine && { ...mine, why: mine.why || [] }, gen, ren: RENAULT.filter(r => r.code === code || (p.std && r.std.includes(p.std))) };
+}
+function brief(code) {
+  const { mine, gen, ren } = lookup(code), n = new Set(ren.map(r => r.name)), sev = Math.max(0, ...ren.map(r => r.sev));
+  if (mine) return mine; if (gen) return { code, name: gen.name, sev: gen.sev };
+  return { code, name: !n.size ? 'Spoza bazy' : n.size === 1 ? ren[0].name : 'Znaczenie zależy od modułu', sev: n.size === 1 ? sev : 0 };
+}
+let mod = 'obd';
 function codeList() {
   const q = query.trim().toLowerCase(), Q = norm(query), had = [...new Set(db.log.flatMap(e => e.codes || []))], A = allCodes();
   const item = c => `<button class="row" data-act="code" data-arg="${h(c.code)}"><i class="dot s${c.sev}"></i><span class="code">${h(c.code)}</span><div><small>${h(c.name)}</small></div></button>`;
-  if (!q) { const H = had.map(c => A.find(x => x.code === c) || { code: c, name: 'Spoza bazy', sev: 0 }), mine = A.filter(c => c.mine && !had.includes(c.code)); return `${H.length ? `<h2>W Twoim aucie</h2>${H.map(item).join('')}` : ''}${mine.length ? `<h2>Dodane przez Ciebie</h2>${mine.map(item).join('')}` : ''}<h2>Baza kodów</h2>${CODES.map(item).join('')}`; }
-  const words = q.split(/\s+/), r = A.filter(c => (Q.length > 1 && c.code.startsWith(Q)) || words.every(w => (c.code + ' ' + c.name + ' ' + c.why.join(' ')).toLowerCase().includes(w)));
-  const ex = !r.some(c => c.code === Q) && explain(Q);
-  return `${r.map(item).join('')}${ex ? row('code', Q, 'code', Q, 'Nie ma go w bazie. Zobacz, co wiadomo') : ''}${!r.length && !ex ? `<p class="empty">Nic nie pasuje. Wpisz kod, np. P0401, albo słowo, np. turbina.</p>${row('addcode', Q, 'plus', 'Dodaj własny kod', 'Np. kod DF z programu Renault CLIP')}` : ''}`;
+  const ren = (r, tag) => `<button class="row" data-act="code" data-arg="${r.code}@${r.mod}"><i class="dot s${r.sev}"></i><span class="code">${r.code}</span><div><small>${h(r.name)}</small>${tag ? `<small class="tag">${MODS[r.mod]}</small>` : ''}</div></button>`;
+  if (!q) {
+    const mine = A.filter(c => c.mine && !had.includes(c.code)), chip = (k, n) => `<button class="chip" data-act="mod" data-arg="${k}" aria-pressed="${mod === k}">${n}</button>`;
+    return `${had.length ? `<h2>W Twoim aucie</h2>${had.map(c => item(brief(c))).join('')}` : ''}${mine.length ? `<h2>Dodane przez Ciebie</h2>${mine.map(item).join('')}` : ''}<h2>Moduły</h2><div class="chips" id="mods">${chip('obd', 'Ogólne OBD')}${Object.entries(MODS).map(([k, n]) => chip(k, n)).join('')}</div>${mod === 'obd' ? CODES.map(item).join('') : RENAULT.filter(r => r.mod === mod).map(r => ren(r)).join('')}`;
+  }
+  const words = q.split(/\s+/), hit = t => words.every(w => t.toLowerCase().includes(w)), p = parse(Q);
+  const r = A.filter(c => (Q.length > 1 && c.code.startsWith(Q)) || c.code === p.std || hit(c.code + ' ' + c.name + ' ' + c.why.join(' ')));
+  const R = RENAULT.filter(c => (Q.length > 1 && c.code.startsWith(Q)) || (p.std && c.std.includes(p.std)) || hit(`${c.code} ${c.dtc.map(d => 'dtc' + d).join(' ')} ${c.name} ${MODS[c.mod]}`));
+  const ex = !R.length && !r.some(c => c.code === Q || c.code === p.std) && explain(p.std || Q), long = p.full && (r.length || R.length);
+  return `${long ? row('code', Q, 'code', Q, 'Pełny kod' + (p.kind ? ': ' + p.kind : '')) : ''}${r.filter(c => c.mine).map(item).join('')}${R.map(c => ren(c, true)).join('')}${r.filter(c => !c.mine).map(item).join('')}${ex ? row('code', Q, 'code', Q, 'Nie ma go w bazie. Zobacz, co wiadomo') : ''}${!r.length && !R.length && !ex ? `<p class="empty">Nic nie pasuje. Wpisz kod, np. DF001, DTC50C6 lub P0401, albo słowo, np. turbina.</p>${row('addcode', Q, 'plus', 'Dodaj własny kod', 'Przepisz opis z programu Renault CLIP')}` : ''}`;
 }
 const codes = () => `<div class="head"><h1>Kody błędów</h1><button class="icon" data-act="addcode" data-arg="" aria-label="Dodaj własny kod">${I.plus}</button></div><input class="search" id="q" type="search" placeholder="Kod albo słowo" aria-label="Szukaj kodu" autocapitalize="characters" autocomplete="off" value="${h(query)}"><div id="codes">${codeList()}</div>`;
 
@@ -171,7 +189,7 @@ function edit(type, e = {}) {
   const body = {
     odo: () => base, fuel: () => `${base}<div class="two">${F('liters', 'Litry', comma(e.liters), dec + ' required')}${F('total', 'Zapłacone, zł', comma(e.total), dec)}</div><div style="height:12px"></div>${ck('full', 'Do pełna', isNew || e.full, 'Potrzebne do liczenia spalania')}${ck('missed', 'Wcześniej było tankowanie bez wpisu', e.missed)}${note}`,
     service: () => `${F('name', 'Co było robione', e.name, 'required placeholder="Np. wymiana oleju"')}${base}<div class="two">${F('cost', 'Koszt, zł', comma(e.cost), dec)}${F('who', 'Kto robił', e.who, 'placeholder="Warsztat lub sam"')}</div><h2>Odśwież terminy w planie</h2>${db.plans.filter(p => p.key !== 'oc').map(p => ck('p_' + p.id, p.name, (e.plans || []).includes(p.id))).join('')}${note}`,
-    fault: () => `${F('name', 'Co się dzieje', e.name, 'required placeholder="Np. szarpie przy przyspieszaniu"')}${F('codes', 'Kody błędów', (e.codes || []).join(', '), 'autocapitalize="characters" autocomplete="off" placeholder="Np. P0401, DF123"')}${base}<label class="f"><span>Stan</span></label>${seg('status', [['open', 'Otwarta'], ['watch', 'Obserwuję'], ['fixed', 'Naprawiona']], e.status || 'open')}<div id="fix" ${e.status === 'fixed' ? '' : 'hidden'}>${F('fix', 'Co pomogło', e.fix)}<div class="two">${F('fixDate', 'Data naprawy', e.fixDate || iso(), 'type="date"')}${F('cost', 'Koszt, zł', comma(e.cost), dec)}</div></div>${note}`,
+    fault: () => `${F('name', 'Co się dzieje', e.name, 'required placeholder="Np. szarpie przy przyspieszaniu"')}${F('codes', 'Kody błędów', (e.codes || []).join(', '), 'autocapitalize="characters" autocomplete="off" placeholder="Np. DF001, DTC50C6, P0401"')}${base}<label class="f"><span>Stan</span></label>${seg('status', [['open', 'Otwarta'], ['watch', 'Obserwuję'], ['fixed', 'Naprawiona']], e.status || 'open')}<div id="fix" ${e.status === 'fixed' ? '' : 'hidden'}>${F('fix', 'Co pomogło', e.fix)}<div class="two">${F('fixDate', 'Data naprawy', e.fixDate || iso(), 'type="date"')}${F('cost', 'Koszt, zł', comma(e.cost), dec)}</div></div>${note}`,
     cost: () => `${sel('cat', 'Rodzaj', COSTS.map(c => [c, c]), e.cat)}${F('name', 'Opis', e.name)}<div class="two">${F('cost', 'Kwota, zł', comma(e.cost), dec + ' required')}<div id="due" ${DOC[e.cat || COSTS[0]] ? '' : 'hidden'}>${F('due', 'Ważne do', isNew ? plusDays(plusMonths(iso(), 12), -1) : '', 'type="date"')}</div></div>${base}${note}`,
     check: () => `${CHECKS.map(c => ck('c_' + c[0], c[1], e.items?.[c[0]])).join('')}${base}${note}`,
   }[type]();
@@ -184,12 +202,19 @@ function show(e) {
   ${e.type === 'check' ? CHECKS.map(x => l(x[1], e.items?.[x[0]] ? 'OK' : '<span class="amber">nie sprawdzono</span>')).join('') : ''}${e.note ? `<p class="det">${h(e.note)}</p>` : ''}${e.photos?.length ? `<div class="pics">${e.photos.map(p => `<button data-act="pic" data-arg="${p}" aria-label="Powiększ zdjęcie"><img src="${photos[p] || ''}" alt=""></button>`).join('')}</div>` : ''}
   ${e.type === 'fault' && e.status !== 'fixed' ? `<button class="btn main" data-act="fixed" data-arg="${e.id}">Naprawiona</button>` : ''}<button class="btn" data-act="edit" data-arg="${e.id}">Zmień</button>`, e.type === 'fault' && e.status === 'fixed' ? 'service' : e.type);
 }
-function codeSheet(code) {
-  const c = allCodes().find(x => x.code === code), ex = explain(code), S = seen(code);
-  openSheet(code, `${c ? `<p style="font-size:18px">${h(c.name)}</p>${c.sev ? `<p class="${c.sev === 3 ? 'red' : c.sev === 2 ? 'amber' : 'soft'}" style="margin-top:4px">${SEV[c.sev]}</p>` : ''}${c.why.length ? `<h2>Co sprawdzić</h2><ul class="why">${c.why.map(w => `<li>${h(w)}</li>`).join('')}</ul>` : ''}` : ex ? `<p>Dotyczy: ${ex.sys}${ex.sub ? ' (' + ex.sub + ')' : ''}.</p><p class="soft" style="margin-top:8px">${ex.own ? 'To kod producenta. Dokładne znaczenie poda program Renault CLIP albo warsztat.' : 'To kod ogólny, ale nie ma go w bazie.'}</p>` : '<p class="soft">Nie ma go w bazie.</p>'}
+function codeSheet(arg) {
+  const [code, m] = arg.split('@'), { p, mine, gen, ren } = lookup(code), S = seen(code), R = m ? ren.filter(r => r.mod === m && r.code === code) : ren, rest = m ? ren.filter(r => r.code === code && r.mod !== m) : [], ex = explain(p.std || code);
+  const why = (w, t = 'h2') => w.length ? `<${t}>Co sprawdzić</${t}><ul class="why">${w.map(x => `<li>${h(x)}</li>`).join('')}</ul>` : '', sev = c => c.sev ? `<p class="${c.sev === 3 ? 'red' : c.sev === 2 ? 'amber' : 'soft'}" style="margin-top:4px">${SEV[c.sev]}</p>` : '';
+  const one = c => `<p style="font-size:18px">${h(c.name)}</p>${sev(c)}${why(c.why)}`;
+  const same = r => `<p class="soft" style="margin-top:10px">${r.dtc.length ? `W CLIP także ${r.dtc.map(d => 'DTC' + d).join(', ')}, w zwykłym czytniku ${r.std.join(', ')}.` : ''}</p>`;
+  const many = !mine && R.length > 1;
+  const body = mine ? one(mine) : R.length === 1 ? `<p class="soft">${MODS[R[0].mod]}</p>${one({ ...R[0], why: hints(R[0]) })}${same(R[0])}` : many ? `<p class="soft">${new Set(R.map(r => r.mod)).size > 1 ? 'Znaczenie zależy od modułu. Wybierz ten, w którym CLIP pokazał kod.' : 'Ten kod ma w tym module kilka opisów.'}</p><div style="height:10px"></div>${R.map(r => row('code', r.code + '@' + r.mod, '', MODS[r.mod], r.df && r.df !== code ? r.df + ': ' + r.name : r.name)).join('')}` : gen ? one(gen) : ex ? `<p>Dotyczy: ${ex.sys}${ex.sub ? ' (' + ex.sub + ')' : ''}.</p><p class="soft" style="margin-top:8px">${ex.own ? 'To kod producenta. Dokładne znaczenie poda program Renault CLIP albo warsztat.' : 'To kod ogólny, ale nie ma go w bazie.'}</p>` : '<p class="soft">Nie ma go w bazie.</p>';
+  openSheet(code, `${body}${p.kind ? `<p style="margin-top:12px">Końcówka ${p.full}: ${p.kind}.</p>` : ''}${(mine || R.length) && gen && (mine || many) ? `<h2>Opis ogólny OBD</h2>${one(gen)}` : ''}
+  ${rest.length ? `<h2>W innych modułach</h2>${rest.map(r => row('code', r.code + '@' + r.mod, '', MODS[r.mod], r.name)).join('')}` : ''}
   ${S.length ? `<h2>W Twoim aucie: ${S.length} ${plural(S.length, 'raz', 'razy', 'razy')}</h2>${S.map(entry).join('')}` : ''}
-  <button class="btn main" data-act="codefault" data-arg="${h(code)}">Zapisz jako usterkę</button>${!c || c.mine ? `<button class="btn" data-act="addcode" data-arg="${h(code)}">${c ? 'Zmień opis' : 'Dopisz znaczenie'}</button>` : '<p class="soft" style="font-size:14px;margin-top:14px">To typowe tropy, nie diagnoza. Ten sam kod może mieć inną przyczynę.</p>'}`);
-  stage(c?.sev === 3 ? 'fault' : 'service');
+  <button class="btn main" data-act="codefault" data-arg="${h(arg)}">Zapisz jako usterkę</button><button class="btn" data-act="addcode" data-arg="${h(code)}">${mine ? 'Zmień opis' : 'Wpisz własny opis'}</button>
+  <p class="soft" style="font-size:14px;margin-top:14px">To typowe tropy, nie diagnoza.${R.length ? ' Jeśli CLIP pokazuje inny opis, ważniejszy jest ten z CLIP.' : ''}</p>`);
+  stage((mine || R[0] || gen)?.sev === 3 ? 'fault' : 'service');
 }
 function plansSheet() { openSheet('Plan przeglądów', `<p class="soft">Odstępy to typowe wartości warsztatowe, nie zalecenia Renault. Zmień je według swojej książki serwisowej.</p><div style="height:10px"></div>${db.plans.map(p => { const s = planState(p); return row('plan', p.id, '', p.name, s.text, '', cls(s.s)); }).join('')}<button class="btn" data-act="plan" data-arg="new">Dodaj pozycję</button><button class="btn" data-act="ics">Dodaj terminy do Kalendarza</button>`, 'plan'); }
 function planSheet(k) {
@@ -262,7 +287,7 @@ const ACT = {
   tab(k) { tab = k; if (k !== 'codes') query = ''; render(true); }, filter(k) { filter = k; render(); }, period(k) { period = k; render(); }, faults() { tab = 'log'; filter = 'fault'; render(true); },
   add() { openSheet('Co dodać?', Object.entries(TYPES).map(([k, n]) => row('new', k, k, n, { fuel: 'Litry, koszt i spalanie', service: 'Wymiany, naprawy, przeglądy', fault: 'Objawy i kody błędów', cost: 'Ubezpieczenie, opony, mycie', odo: 'Sam stan licznika', check: 'Płyny, opony, światła' }[k])).join(''), 'add'); },
   new: k => edit(k), edit: k => edit(byId(k).type, byId(k)), open: k => show(byId(k)), close: () => sheet.close(), settings, plans: plansSheet, plan: planSheet, code: codeSheet,
-  fixed(k) { edit('fault', { ...byId(k), status: 'fixed' }); }, codefault(c) { const x = allCodes().find(q => q.code === c); edit('fault', { codes: [c], name: x ? x.name : '' }); },
+  fixed(k) { edit('fault', { ...byId(k), status: 'fixed' }); }, codefault(a) { const [c, m] = a.split('@'), r = m && RENAULT.find(q => q.code === c && q.mod === m), x = brief(c); edit('fault', { codes: [c], name: r ? MODS[m] + ': ' + r.name : /^(Spoza|Znaczenie)/.test(x.name) ? '' : x.name }); }, mod(k) { const x = $('#mods').scrollLeft; mod = k; $('#codes').innerHTML = codeList(); $('#mods').scrollLeft = x; },
   todos() { openSheet('Przypomnienia', todos().map(x => row(x.act, x.arg, '', x.name, x.text, '', cls(x.s))).join(''), 'plan'); },
   addcode(c) { const x = db.codes.find(q => q.code === c) || { code: c, sev: 2 }; openSheet('Własny kod', `<form data-form="code" novalidate>${F('code', 'Kod', x.code, 'autocapitalize="characters" autocomplete="off" placeholder="Np. DF123"')}${F('name', 'Co oznacza', x.name)}${`<label class="f"><span>Pilność</span></label>` + seg('sev', [[1, 'Obserwuj'], [2, 'Wkrótce'], [3, 'Pilne']], x.sev)}<label class="f"><span>Co sprawdzić, każda rzecz w nowej linii</span><textarea name="why">${h((x.why || []).join('\n'))}</textarea></label><button class="btn main" style="margin-top:20px">Zapisz</button></form>`, 'service'); },
   async del(k, b) { if (!sure(k, 'Na pewno usunąć?', b)) return; const e = byId(k); for (const p of e.photos || []) await putPhoto(p); db.log = db.log.filter(x => x !== e); await save(); sheet.close(); on(c => c.blink(1)); toast('Usunięte'); },

@@ -47,3 +47,4 @@ details { border-top: 1px solid var(--line); margin-top: 14px; } summary { paddi
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .pics svg { width: 26px; height: 26px; }
 [hidden] { display: none !important; }
+.row small.tag { font-size: 13px; opacity: .7; }
