@@ -1,5 +1,6 @@
 // Baza kodów OBD-II. Kody ogólne (P0…, U0…) znaczą to samo w każdym aucie; przyczyny to typowe tropy, nie diagnoza.
 // Wiersz: kod | nazwa | pilność (3 = nie zwlekaj, 2 = wkrótce, 1 = obserwuj) | typowe przyczyny
+import { SERIES } from './obd.js';
 const RAW = `
 P0001|Regulator ilości paliwa: obwód przerwany|2|wtyczka lub wiązka regulatora; uszkodzony regulator na pompie
 P0002|Regulator ilości paliwa: zakres lub działanie|2|zużyty regulator; opiłki w paliwie; zapchany filtr paliwa
@@ -183,7 +184,9 @@ U0140|Brak łączności z modułem nadwozia|2|moduł nadwozia; akumulator; wiąz
 U0151|Brak łączności z modułem poduszek|3|moduł poduszek; wtyczki
 U0155|Brak łączności z zestawem wskaźników|2|zegary; wiązka
 `;
-export const CODES = RAW.trim().split('\n').map(l => { const [code, name, sev, why] = l.split('|'); return { code, name, sev: +sev, why: why.split(';').map(s => s.trim()) }; }).sort((a, b) => a.code < b.code ? -1 : 1);
+const OWN = RAW.trim().split('\n').map(l => { const [code, name, sev, why] = l.split('|'); return { code, name, sev: +sev, why: why.split(';').map(s => s.trim()) }; });
+const K = new Set(OWN.map(c => c.code));
+export const CODES = [...OWN, ...SERIES.filter(c => !K.has(c.code))].sort((a, b) => a.code < b.code ? -1 : 1);
 export const SEV = { 3: 'Nie zwlekaj', 2: 'Sprawdź wkrótce', 1: 'Obserwuj' };
 export const norm = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 // Co da się powiedzieć o kodzie spoza bazy z samej jego budowy

@@ -1,6 +1,6 @@
 import { CODES, SEV, norm, explain } from './codes.js';
 import { MODS, RENAULT, parse, base, hints } from './renault.js';
-export const VERSION = 2;
+export const VERSION = 3;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view'), dock = $('#dock'), sheet = $('#sheet');
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

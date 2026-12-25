@@ -48,3 +48,4 @@ details { border-top: 1px solid var(--line); margin-top: 14px; } summary { paddi
 .pics svg { width: 26px; height: 26px; }
 [hidden] { display: none !important; }
 .row small.tag { font-size: 13px; opacity: .7; }
+#codes .row { content-visibility: auto; contain-intrinsic-size: auto 57px; }

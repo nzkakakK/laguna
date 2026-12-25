@@ -1,7 +1,7 @@
 // Kody Renault z podziałem na moduły, tak jak pokazuje je CLIP. Ten sam numer DF w każdym module znaczy co innego.
 // Opisy opracowane po polsku na podstawie publicznych list kodów Renault z epoki Laguny III. Wiersz: DF | kod DTC | nazwa | pilność
 import { CODES } from './codes.js';
-export const MODS = { diesel: 'Wtrysk diesel', petrol: 'Wtrysk benzyna', abs: 'ABS i ESP', epb: 'Hamulec postojowy', eps: 'Wspomaganie', bag: 'Poduszki', uch: 'UCH', upc: 'UPC', clim: 'Klimatyzacja', light: 'Reflektory', park: 'Parkowanie', dash: 'Zegary', auto: 'Skrzynia', net: 'Sieć', media: 'Multimedia' };
+export const MODS = { diesel: 'Wtrysk diesel', petrol: 'Wtrysk benzyna', abs: 'ABS i ESP', epb: 'Hamulec postojowy', eps: 'Wspomaganie', bag: 'Poduszki', uch: 'UCH', upc: 'UPC', clim: 'Klimatyzacja', light: 'Reflektory', park: 'Parkowanie', dash: 'Zegary', auto: 'Skrzynia', net: 'Sieć', media: 'Multimedia', other: 'Pozostałe' };
 const RAW = {
 diesel: `
 DF001|0115|Obwód czujnika temperatury płynu chłodzącego|2
@@ -164,7 +164,23 @@ DF1237|0403|Obwód sterowania zaworem EGR|2
 DF1252|1632|Obwód elektrowtryskiwacza filtra cząstek|2
 DF1331|2503|Niskie napięcie instalacji|2
 DF1334|2031|Obwód czujnika temperatury przed katalizatorem|2
-DF1355|1656|Łączność ze sterownikiem skrzyni|2`,
+DF1355|1656|Łączność ze sterownikiem skrzyni|2
+DF045|0382|Obwód sterownika świec żarowych|2
+DF058||Napięcie odniesienia czujników|3
+DF102|0204|Obwód wtryskiwacza cylindra 4|3
+DF111|0645|Obwód przekaźnika klimatyzacji|1
+DF115|0235|Obwód czujnika ciśnienia w kolektorze|2
+DF124|1641|Obwód przekaźnika nagrzewnicy 1|1
+DF132|0303|Spalanie w cylindrze 3|3
+DF133|0304|Spalanie w cylindrze 4|3
+DF134|0325|Obwód czujnika drgań silnika|2
+DF136|0200|Sterowanie wtryskiwaczami|3
+DF137|0089|Regulacja ciśnienia w szynie|3
+DF163|0400|Obwód sterowania zaworem EGR|2
+DF172|2264|Obwód czujnika wody w paliwie|2
+DF208|0033|Obwód elektrozaworu ciśnienia doładowania|2
+DF247|0087|Wydajność układu wysokiego ciśnienia|3
+DF424||Niespójny sygnał czujnika ciśnienia paliwa|3`,
 petrol: `
 DF001|0115|Obwód czujnika temperatury płynu chłodzącego|2
 DF002|0110|Obwód czujnika temperatury powietrza|1
@@ -256,7 +272,12 @@ DF194|5158|Błędne dane ze wspomagania|2
 DF195|5188|Błędne dane ze skrzyni automatycznej|2
 DF196|5158|Brak danych ze wspomagania|2
 |4063|Czujnik kąta skrętu kierownicy|3
-|D400|Błędne dane z układu 4Control|2`,
+|D400|Błędne dane z układu 4Control|2
+DF224||Funkcja ESP wyłączona|2
+DF225||Funkcje ESP i kontroli trakcji wyłączone|2
+DF248||Wyłączona kompensacja zużycia|1
+DF258||Szybki spadek ciśnienia hydraulicznego|3
+DF279||Sterownik ABS i ESP|3`,
 epb: `
 DF003|50C3|Sterownik hamulca postojowego|3
 DF004|50CA|Sterownik hamulca postojowego|3
@@ -323,7 +344,9 @@ DF234|9053|Obwód czujnika obecności pasażera|2
 DF239|9017|Obwód zwijaczy tylnych pasów|3
 DF240|9001|Obwód napinacza w siedzisku kierowcy|3
 DF241|9002|Obwód napinacza w siedzisku pasażera|3
-DF242|907B|Konfiguracja strony kierownicy|1`,
+DF242|907B|Konfiguracja strony kierownicy|1
+DF377||Napinacz pasa kierowcy|3
+DF415||Kontrolka wyłączonej poduszki|2`,
 upc: `
 DF005||Wewnętrzna usterka elektroniki UPC|3
 DF006|920E|Sterownik UPC|3
@@ -377,14 +400,22 @@ DF020||Obwód przedniej anteny wewnętrznej karty|2
 DF021||Obwód tylnej anteny wewnętrznej karty|2
 DF022||Obwód środkowej anteny wewnętrznej karty|2
 DF073||Obwód blokady dziecięcej, prawe drzwi|2
-DF074||Obwód blokady dziecięcej, lewe drzwi|2`,
+DF074||Obwód blokady dziecięcej, lewe drzwi|2
+DF031||Połączenie szyby sterowanej jednym dotknięciem|1
+DF072||Obwód blokady dziecięcej|1
+DF075||Obwód zasilania z opóźnionym wyłączeniem|2
+DF384||Sterownik UCH|3
+DF399||Nieodczytany kod klucza lub karty (immobilizer)|3`,
 clim: `
 DF001||Sterownik klimatyzacji|2
 DF007||Obwód czujnika temperatury w kabinie|1
 DF010||Obwód silniczka mieszania powietrza|1
 DF012||Obwód silniczka rozdziału powietrza|1
 DF021||Obwód silniczka obiegu wewnętrznego|1
-DF043||Sieć multipleksowa klimatyzacji|2`,
+DF043||Sieć multipleksowa klimatyzacji|2
+DF206||Sterowanie sprężarką klimatyzacji|2
+DF364||Klimatyzacja|1
+DF365||Sterowanie klimatyzacją|1`,
 light: `
 DF001|9003|Sterownik reflektorów|2
 DF002||Obwód przedniego czujnika wysokości|2
@@ -444,7 +475,33 @@ DF131||Poślizg w skrzyni|3
 DF174||ABS zgłasza usterkę|2
 DF175||Prędkość lewego przedniego koła z sieci|2
 DF176||Prędkość prawego przedniego koła z sieci|2
-DF177||Przegrzanie skrzyni|3`,
+DF177||Przegrzanie skrzyni|3
+DF023||Obwód czujnika temperatury oleju skrzyni|2
+DF024||Obwód czujnika temperatury płynu chłodzącego|2
+DF178||Częstotliwość czujników kół|2
+DF179||Częstotliwość czujników kół|2
+DF243||Błędna prędkość lewego tylnego koła z sieci|2
+DF275||Obwód elektrozaworu sprzęgła 3|3
+DF277||Elektrozawór sprzęgła 2: prąd wsteczny|3
+DF281||Blokada przekładni hydrokinetycznej: prąd wsteczny|3
+DF286||Sygnał czujnika wybieraka biegów|3
+DF287||Prędkość na wyjściu skrzyni|3
+DF291||Bieg 1|3
+DF292||Bieg 2|3
+DF294||Bieg 4|3
+DF295||Bieg 5|3
+DF296||Bieg 6|3
+DF298||Zmiana biegu|3
+DF332||Obwód biegu wstecznego|2
+DF378||Bęben wyboru biegów 1: sygnał poza zakresem|3
+DF379||Bęben wyboru biegów 2: sygnał poza zakresem|3
+DF381||Obwód silnika bębna wyboru biegów 2: niewiarygodny sygnał|3
+DF385||Sprzęgło 2: zwarcie do masy|3
+DF388||Sprzęgło 1: zwarcie do masy|3
+DF390||Czujnik obrotów na wejściu skrzyni 1: zwarcie|3
+DF391||Czujnik obrotów na wejściu skrzyni 2: zwarcie|3
+DF392||Brak możliwości włączenia biegu 1|3
+DF428||Czujnik obrotów na wejściu skrzyni 1: zwarcie do masy|3`,
 net: `
 |C073|Magistrala komunikacyjna wyłączona|3
 |C100|Brak łączności ze sterownikiem wtrysku|3
@@ -478,7 +535,40 @@ net: `
 |C428|Błędne dane z czujnika kąta skrętu|2`,
 media: `
 DF001||Sterownik multimediów|1
-DF021||Konfiguracja sterownika multimediów|1`,
+DF021||Konfiguracja sterownika multimediów|1
+DF030||Obwód anteny GPS|1`,
+other: `
+DF148||Wtrysk: zezwolenie na pracę klimatyzacji|1
+DF151||Wtrysk: obwód głównego przekaźnika|3
+DF154||Wtrysk: obwód czujnika koła zamachowego|3
+DF165||Wtrysk: obwód czujnika pedału gazu|3
+DF196||Wtrysk: obwód czujnika pedału, ścieżka 1|3
+DF198||Wtrysk: obwód czujnika pedału, ścieżka 2|3
+DF221||Wtrysk: sygnał włącznika sprzęgła|1
+DF228||Wtrysk: sygnał hamulca|2
+DF249||Wtrysk: sterowanie wtryskiwaczami|3
+DF250||Obroty silnika z sieci|2
+DF252||Koło pośrednie, prawe tylne|2
+DF253||Koło pośrednie, lewe tylne|2
+DF261||Przekaźnik pompy paliwa|3
+DF262||Prędkość pojazdu z sieci|2
+DF263||Brak danych z sieci|2
+DF289||Przekazywanie danych sterownika do sieci|2
+DF290||Przekazywanie danych ABS do sieci|2
+DF312||Wtrysk: żądana prędkość|1
+DF313||Niezgodny sygnał czujnika ciśnienia|2
+DF320||Włącznik hamulca 2|2
+DF333||Wtrysk: łączność ze skrzynią automatyczną|2
+DF350||Obwód czujnika pedału hamulca|2
+DF404||Łączność ze skrzynią automatyczną lub zautomatyzowaną|2
+DF410||Wtrysk: łączność z zegarami|2
+DF421||Niskie napięcie akumulatora 12 V|2
+DF502||Wtrysk: przycisk tempomatu lub ogranicznika|1
+DF623||Wtrysk: sygnał zwarcia styku hamulca|2
+DF624||Wtrysk: łączność z UPC|3
+DF650||Wtrysk: sygnał położenia pedału gazu|3
+DF884||Wtrysk: przekaźnik dodatkowej pompy benzyny (Flex Fuel)|1
+DF894||Wtrysk: elektrozawór dodatkowego układu benzyny (Flex Fuel)|1`,
 };
 // Cztery znaki po „DTC” to ten sam kod co w zwykłym czytniku: 0190 = P0190, 50C6 = C10C6, 9080 = B1080, C140 = U0140
 export const std = x => { const n = parseInt(x[0], 16); return 'PCBU'[n >> 2] + (n & 3) + x.slice(1); };
