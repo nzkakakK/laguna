@@ -1,7 +1,7 @@
 import { CODES, SEV, norm, explain } from './codes.js';
 import { MODS, RENAULT, parse, base, hints } from './renault.js';
-import { createCockpit, SCREENS } from './cockpit.js';
-export const VERSION = 6;
+import { createCockpit, SCREENS, MESSAGES } from './cockpit.js';
+export const VERSION = 7;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view'), dock = $('#dock'), sheet = $('#sheet');
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -153,7 +153,7 @@ function stats() {
   const head = `<h1>Statystyki</h1><div class="chips">${[['12', '12 miesięcy'], ['year', 'Ten rok'], ['all', 'Całość']].map(([k, n]) => `<button class="chip" data-act="period" data-arg="${k}" aria-pressed="${period === k}">${n}</button>`).join('')}</div>`;
   if (!L.length) return head + `<p class="empty">Statystyki policzą się z tankowań, serwisów i przebiegu. Dodaj pierwszy wpis plusem na dole.</p>`;
   const B = burns().filter(b => b.date >= from), bl = B.reduce((s, b) => s + b.l, 0), bk = B.reduce((s, b) => s + b.km, 0), fuel = L.filter(e => e.type === 'fuel' && e.liters && e.total), pl = fuel.reduce((s, e) => s + e.liters, 0), pz = fuel.reduce((s, e) => s + e.total, 0), pd = perDay();
-  const trips = L.filter(e => e.type === 'trip' && e.avg != null);
+  const trips = L.filter(e => e.type === 'trip' && e.avg != null && !(e.calc?.includes('avg') && e.calc.includes('used')));
   const tile = (v, n) => `<div><b class="num">${v}</b><span>${n}</span></div>`;
   const months = Array.from({ length: 12 }, (_, i) => { const k = plusMonths(t.slice(0, 7) + '-01', i - 11), m = day(k); return { k: 'SLMKMCLSWPLG'[m.getMonth()], full: m.toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' }), v: db.log.filter(e => e.date.slice(0, 7) === k.slice(0, 7)).reduce((s, e) => s + costOf(e), 0) }; });
   const cats = Object.entries(money.reduce((o, e) => { const k = { fuel: 'Paliwo', service: 'Serwis', fault: 'Naprawy usterek' }[e.type] || e.cat || 'Inne'; o[k] = (o[k] || 0) + costOf(e); return o; }, {})).sort((a, b) => b[1] - a[1]);
@@ -201,22 +201,31 @@ function edit(type, e = {}) {
 }
 /* Komputer pokładowy: przepisane ekrany zamieniają się we wpisy, terminy i usterki */
 let cluster = null;
-const lastTrip = k => sorted().find(e => e.type === 'trip' && e[k] != null)?.[k];
 function cockpit(was = null) {
   cluster ||= createCockpit($('#cluster'), { save: saveTrip, toast }); if (sheet.open) sheet.close();
-  const ks = SCREENS.filter(s => s.id !== 'fuel').flatMap(s => s.f.map(f => f.k));
-  cluster.open({ was, diesel: ENGINES[db.car.engine]?.[1] !== 'pb', date: was?.date || iso(), max: plusDays(iso(), 1), values: was ? Object.fromEntries(ks.map(k => [k, was[k]])) : {}, hints: was ? {} : Object.fromEntries(ks.map(k => [k, k === 'odo' ? odoNow() : lastTrip(k)])) });
+  const ks = SCREENS.filter(s => s.id !== 'fuel').flatMap(s => s.f.map(f => f.k)), b = burns(), names = new Set(MESSAGES.map(m => m[0]));
+  const entries = was ? db.log.filter(e => e.id !== was.id && (e.date < was.date || e.date === was.date && (e.at || 0) < (was.at || 0))) : db.log;
+  cluster.open({ was, entries, settings, avg0: b.length ? b[b.length - 1].v : null, messages: was ? [] : db.log.filter(e => e.type === 'fault' && e.status !== 'fixed' && names.has(e.name)).map(e => e.name),
+    diesel: ENGINES[db.car.engine]?.[1] !== 'pb', date: was?.date || iso(), max: plusDays(iso(), 1), values: was ? Object.fromEntries(ks.filter(k => !was.calc?.includes(k)).map(k => [k, was[k]])) : {} });
 }
-async function saveTrip({ values, msgs, full, date: when, was }) {
-  const { liters, total, ...v } = values, at = Date.now(), add = [], base = { date: when, odo: v.odo ?? null, note: '', photos: [] }, only = !Object.keys(v).some(k => k !== 'odo');
-  if (v.odo) { const o = oddOdo({ ...base, id: was?.id }); if (o && !confirm(o + ' Zapisać mimo to?')) return false; }
+async function saveTrip({ typed, state, zeroed, msgs, gone, full, date: when, was }) {
+  const { liters, total, ...t } = typed, at = Date.now(), add = [], odo = state.moved ? state.odo : null, base = { date: when, odo, note: '', photos: [] }, only = !zeroed.length && !Object.keys(t).some(k => k !== 'odo');
+  if (odo) { const o = oddOdo({ ...base, id: was?.id }); if (o && !confirm(o + ' Zapisać mimo to?')) return false; }
+  // wpis trzyma cały stan komputera; `calc` mówi, czego nie przepisano, tylko wyliczono
+  const v = {}, own = k => k in t || zeroed.includes(k); if (!only || was) {
+    for (const k of ['trip', 'dist', 'used', 'avg', 'speed', 'range', 'lvl']) if (state[k] != null || zeroed.includes(k)) v[k] = state[k] == null ? null : Math.round(state[k] * 1000) / 1000;
+    for (const k of ['srv', 'oil']) if (own(k + 'Km') || own(k + 'Mo')) for (const q of ['Km', 'Mo']) if (state[k + q] != null) v[k + q] = Math.round(state[k + q]);
+    v.calc = ['odo', ...Object.keys(v)].filter(k => !own(k));
+  }
+  if (liters) add.push({ ...base, id: id(), at, type: 'fuel', liters, total: total ?? null, full, missed: false });
   if (was) add.push({ ...base, ...v, note: was.note || '', photos: was.photos || [], id: was.id, at: was.at, type: 'trip' });
-  else if (Object.keys(v).length && !(only && liters)) add.push({ ...base, ...v, id: id(), at, type: only ? 'odo' : 'trip' });
-  if (liters) add.push({ ...base, id: id(), at: at + 1, type: 'fuel', liters, total: total ?? null, full, missed: false });
+  else if (!only) add.push({ ...base, ...v, id: id(), at: at + 1, type: 'trip' });
+  else if (odo && !liters) add.push({ ...base, id: id(), at, type: 'odo' });
+  const cured = db.log.filter(e => e.type === 'fault' && e.status !== 'fixed' && gone.includes(e.name)); if (cured.length && confirm(`Oznaczyć jako naprawione: ${cured.map(e => e.name).join(', ')}?`)) for (const e of cured) { e.status = 'fixed'; e.fixDate = when; }
   for (const m of msgs) if (!db.log.some(e => e.type === 'fault' && e.status !== 'fixed' && e.name === m)) add.push({ ...base, id: id(), at: at + 2, type: 'fault', name: m, codes: [], status: 'open', fixDate: '', fix: '', cost: null, note: 'Komunikat z komputera pokładowego' });
   // termin z ekranu działa jak pozycja planu liczona od dziś; starszy odczyt nie nadpisuje nowszego
   for (const [tag, name, k, m] of [['ckSrv', 'Przegląd według komputera', 'srvKm', 'srvMo'], ['ckOil', 'Wymiana oleju według komputera', 'oilKm', 'oilMo']]) if (v[k] != null || v[m] != null) {
-    let p = db.plans.find(x => x.tag === tag); if (p && p.date > when) continue; if (!p) db.plans.push(p = { id: id(), tag }); Object.assign(p, { name, km: v[k] ?? 0, months: v[m] ?? 0, date: when, odo: v.odo ?? odoNow(), zero: v[k] === 0 || v[m] === 0 });
+    let p = db.plans.find(x => x.tag === tag); if (p && p.date > when) continue; if (!p) db.plans.push(p = { id: id(), tag }); Object.assign(p, { name, km: v[k] ?? 0, months: v[m] ?? 0, date: when, odo: odo ?? odoNow(), zero: v[k] === 0 || v[m] === 0 });
   }
   const ids = new Set(add.map(e => e.id)); db.log = db.log.filter(e => !ids.has(e.id)).concat(add); if (!await save()) return false;
   setTimeout(() => { render(); on(c => { c.flash(); if (msgs.length) c.blink(3); }); toast(add.length > 1 ? `Zapisane: ${add.length} ${plural(add.length, 'wpis', 'wpisy', 'wpisów')}` : 'Zapisane'); }, 60); return true;
@@ -225,7 +234,7 @@ function show(e) {
   const [n] = describe(e), l = (k, v) => v ? `<div class="row"><div class="soft">${k}</div><div class="end">${v}</div></div>` : '', c = costOf(e);
   const b = e.type === 'fuel' && burns().find(x => x.date === e.date);
   openSheet(n, `${l('Data', date(e.date))}${l('Przebieg', e.odo && km(e.odo))}${l('Koszt', c && zl(c))}${e.type === 'fuel' ? l('Cena litra', e.liters && e.total && nf(e.total / e.liters, 2) + ' zł') + l('Spalanie od ostatniego pełna', b && nf(b.v, 1) + ' l/100 km') : ''}${l('Wykonanie', h(e.who))}${l('Rodzaj', h(e.cat))}${e.type === 'fault' ? l('Stan', { open: '<span class="red">Otwarta</span>', watch: 'Obserwuję', fixed: 'Naprawiona ' + (e.fixDate ? date(e.fixDate) : '') }[e.status]) + l('Co pomogło', h(e.fix)) + (e.codes || []).map(x => row('code', x, 'code', x, allCodes().find(q => q.code === x)?.name || 'Spoza bazy')).join('') : ''}
-  ${e.type === 'trip' ? SCREENS.flatMap(s => s.f.map(f => f.k === 'odo' || e[f.k] == null ? '' : l(f.k === 'trip' ? 'Licznik częściowy' : s.name, `${nf(e[f.k], f.dec)} ${{ L: 'l', 'L/100': 'l/100 km', KM: 'km', Kms: 'km' }[f.u] || f.u}`))).join('') : ''}${e.type === 'check' ? CHECKS.map(x => l(x[1], e.items?.[x[0]] ? 'OK' : '<span class="amber">nie sprawdzono</span>')).join('') : ''}${e.note ? `<p class="det">${h(e.note)}</p>` : ''}${e.photos?.length ? `<div class="pics">${e.photos.map(p => `<button data-act="pic" data-arg="${p}" aria-label="Powiększ zdjęcie"><img src="${photos[p] || ''}" alt=""></button>`).join('')}</div>` : ''}
+  ${e.type === 'trip' ? SCREENS.flatMap(s => s.f.map(f => f.k === 'odo' || e[f.k] == null ? '' : l(f.k === 'trip' ? 'Licznik częściowy' : s.name, `${nf(e[f.k], f.dec)} ${{ L: 'l', 'L/100': 'l/100 km', KM: 'km', Kms: 'km' }[f.u] || f.u}${e.calc?.includes(f.k) ? '<small>wyliczone</small>' : ''}`))).join('') + (e.lvl != null ? l('Paliwo w baku', 'ok. ' + nf(e.lvl, 0) + ' l<small>wyliczone</small>') : '') : ''}${e.type === 'check' ? CHECKS.map(x => l(x[1], e.items?.[x[0]] ? 'OK' : '<span class="amber">nie sprawdzono</span>')).join('') : ''}${e.note ? `<p class="det">${h(e.note)}</p>` : ''}${e.photos?.length ? `<div class="pics">${e.photos.map(p => `<button data-act="pic" data-arg="${p}" aria-label="Powiększ zdjęcie"><img src="${photos[p] || ''}" alt=""></button>`).join('')}</div>` : ''}
   ${e.type === 'fault' && e.status !== 'fixed' ? `<button class="btn main" data-act="fixed" data-arg="${e.id}">Naprawiona</button>` : ''}<button class="btn" data-act="edit" data-arg="${e.id}">Zmień</button>`, e.type === 'fault' && e.status === 'fixed' ? 'service' : e.type);
 }
 function codeSheet(arg) {
