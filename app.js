@@ -1,6 +1,7 @@
 import { CODES, SEV, norm, explain } from './codes.js';
 import { MODS, RENAULT, parse, base, hints } from './renault.js';
-export const VERSION = 3;
+import { createCockpit, SCREENS } from './cockpit.js';
+export const VERSION = 4;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view'), dock = $('#dock'), sheet = $('#sheet');
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -22,7 +23,7 @@ const I = Object.fromEntries(Object.entries({
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', light: '<path d="M10 5.500c5 0 9 2 9 6.500s-4 6.500-9 6.500c1.500-4 1.500-9 0-13zM6.500 7 3 6M6.500 10.500H2.500M6.500 14H2.500M6.500 17.500 3 18.500"/>', warn: '<path d="M12 4 3 19.500h18zM12 9.500l-4 7h8z"/>', hood: '<path d="M3 16h18M3 16v-2.500l3-1.500M6 12 16 4.500M14 12h4l3 2v2"/><circle cx="7.500" cy="17" r="1.700"/><circle cx="17" cy="17" r="1.700"/>', door: '<path d="M6 20V11l5-7h7v16zM6 11h12M14.500 14.500h1.500"/>', boot: '<path d="M3 16.500h15v-4l-2-1-3.500-3.500H7l-3 4-1 .500zM13 7.500l7-4"/><circle cx="7" cy="17" r="1.700"/><circle cx="15" cy="17" r="1.700"/>',
   fuel: '<path d="M5 20V5.500A1.500 1.500 0 0 1 6.500 4h6A1.500 1.500 0 0 1 14 5.500V20M4 20h11M5 10h9M14 12h2v4.500a1.500 1.500 0 0 0 3 0V9l-3-3"/>', service: '<path d="M14.500 6.500a4 4 0 0 0-5 5L4 17l3 3 5.500-5.500a4 4 0 0 0 5-5L15 12l-3-3z"/>', fault: '<path d="M12 4 3 19.500h18zM12 10v4.500M12 17h.01"/>', cost: '<path d="M6 3.500h12V20l-2.500-1.500L12 20l-3.500-1.500L6 20zM9 8.500h6M9 12.500h6"/>', odo: '<path d="M4.500 18a9 9 0 1 1 15 0M12 13l4-4"/>', check: '<path d="m5 12.500 4.500 4.500L19 7"/>', cam: '<path d="M4 8h3.500L9 5.500h6L16.500 8H20v11H4z"/><circle cx="12" cy="13" r="3.200"/>', cal: '<path d="M5 6h14v14H5zM5 10.500h14M9 3.500V7M15 3.500V7"/>', right: '<path d="m9 6 6 6-6 6"/>',
 }).map(([k, v]) => [k, `<svg viewBox="0 0 24 24" aria-hidden="true">${v}</svg>`]));
-const TYPES = { fuel: 'Tankowanie', service: 'Serwis', fault: 'Usterka', cost: 'Wydatek', odo: 'Przebieg', check: 'Kontrola' };
+const TYPES = { trip: 'Komputer pokładowy', fuel: 'Tankowanie', service: 'Serwis', fault: 'Usterka', cost: 'Wydatek', odo: 'Przebieg', check: 'Kontrola' };
 const ENGINES = { '': ['Nie wybrano', null, null], k9k: ['1.5 dCi', 'on', 1], m9r: ['2.0 dCi', 'on', 0], v9x: ['3.0 dCi V6', 'on', 0], k4m: ['1.6 16V', 'pb', 1], m4r: ['2.0 16V', 'pb', 0], f4r: ['2.0 Turbo', 'pb', 1], v4y: ['3.5 V6', 'pb', 0] };
 const CHECKS = [['oil', 'Poziom oleju', 'engine', 'hood'], ['coolant', 'Płyn chłodniczy', 'engine', 'hood'], ['brake', 'Płyn hamulcowy', 'engine', 'hood'], ['washer', 'Płyn do spryskiwaczy', 'engine', 'hood'], ['tyres', 'Ciśnienie i bieżnik opon', 'wheel', ''], ['lights', 'Wszystkie światła', 'front', 'lights'], ['wipers', 'Wycieraczki', 'front', ''], ['kit', 'Gaśnica, trójkąt, apteczka', 'boot', 'tailgate']];
 const DOC = { Ubezpieczenie: 'oc', 'Przegląd': 'bt' };
@@ -55,6 +56,7 @@ export function burns() { // spalanie od pełna do pełna
 }
 export function planState(p) {
   const t = iso(), odo = odoNow(); if (p.key) { if (!p.due) return { s: 'none', text: 'Uzupełnij termin', left: 1e6 }; const n = days(t, p.due); return { s: n < 0 ? 'over' : n <= 30 ? 'soon' : 'ok', text: inDays(n), left: n, due: p.due }; }
+  if (p.zero) return { s: 'over', text: 'Wykonaj przegląd', left: -1 };
   if (!p.date && p.odo == null) return { s: 'none', text: 'Uzupełnij, kiedy ostatnio', left: 1e6 };
   const out = []; if (p.months && p.date) { const due = plusMonths(p.date, p.months), n = days(t, due); out.push({ left: n, due, text: inDays(n), s: n < 0 ? 'over' : n <= 30 ? 'soon' : 'ok' }); }
   if (p.km && p.odo != null && odo != null) { const k = p.odo + p.km - odo, d = perDay(), left = k <= 0 ? -1 : d ? Math.round(k / d) : k / 40; out.push({ left, due: d && k > 0 ? plusDays(t, left) : null, text: k < 0 ? km(-k) + ' po terminie' : 'za ' + km(k), s: k < 0 ? 'over' : k <= 1000 ? 'soon' : 'ok' }); }
@@ -77,7 +79,7 @@ let car = null, tab = 'home', filter = 'all', period = '12', query = '';
 const on = f => { if (car) f(car); };
 const SCENES = { // co robi auto na danym ekranie i w danym formularzu
   home: { v: 'home', o: [], shift: .37, sway: true }, log: { v: 'boot', o: ['tailgate'], shift: .2 }, faults: { v: 'front', o: [], shift: .2, haz: true }, codes: { v: 'engine', o: ['hood'], shift: .22 }, stats: { v: 'drive', o: [], shift: .19, speed: 11 },
-  fuel: { v: 'fuel', o: ['fuel'], shift: .18 }, service: { v: 'engine', o: ['hood'], shift: .18 }, fault: { v: 'front', o: [], shift: .17, haz: true }, cost: { v: 'cabin', o: ['doorFL'], shift: .18 }, odo: { v: 'drive', o: [], shift: .17, speed: 15 }, check: { v: 'top', o: ['hood', 'tailgate', 'doorFL', 'doorFR'], shift: .19 }, add: { v: 'cabin', o: ['doorFL', 'doorRL'], shift: .2 }, settings: { v: 'tail', o: [], shift: .18 }, plan: { v: 'side', o: [], shift: .18 }, tyres: { v: 'wheel', o: [], shift: .19 },
+  fuel: { v: 'fuel', o: ['fuel'], shift: .18 }, service: { v: 'engine', o: ['hood'], shift: .18 }, fault: { v: 'front', o: [], shift: .17, haz: true }, cost: { v: 'cabin', o: ['doorFL'], shift: .18 }, odo: { v: 'drive', o: [], shift: .17, speed: 15 }, check: { v: 'top', o: ['hood', 'tailgate', 'doorFL', 'doorFR'], shift: .19 }, trip: { v: 'cabin', o: ['doorFL'], shift: .18 }, add: { v: 'cabin', o: ['doorFL', 'doorRL'], shift: .2 }, settings: { v: 'tail', o: [], shift: .18 }, plan: { v: 'side', o: [], shift: .18 }, tyres: { v: 'wheel', o: [], shift: .19 },
 };
 let scene = '';
 function stage(name) { if (scene === name) return; scene = name; on(c => { const s = SCENES[name] || SCENES.home; c.look(s.v, { shift: s.shift, sway: s.sway }); c.open(s.o); c.drive(s.speed || 0); if (!!s.haz !== c.warns) c.hazard(!!s.haz); }); }
@@ -96,15 +98,16 @@ function home() {
 }
 function describe(e) {
   if (e.type === 'fuel') return [e.liters ? nf(e.liters, 2) + ' l' : 'Tankowanie', e.full ? 'do pełna' : ''];
+  if (e.type === 'trip') return ['Komputer pokładowy', [e.avg != null && nf(e.avg, 1) + ' l/100 km', e.range != null && 'zasięg ' + km(e.range), e.dist != null && 'przejechane ' + nf(e.dist, 1) + ' km'].filter(Boolean).join(' · ')];
   if (e.type === 'odo') return ['Przebieg', '']; if (e.type === 'check') { const bad = CHECKS.filter(c => !e.items?.[c[0]]); return ['Kontrola', bad.length ? 'Niesprawdzone: ' + bad.map(c => c[1].toLowerCase()).join(', ') : 'Wszystko w porządku']; }
   if (e.type === 'fault') return [e.name, [{ open: 'Otwarta', watch: 'Obserwuję', fixed: 'Naprawiona' }[e.status], ...(e.codes || [])].join(' · ')];
   return [e.name, e.type === 'service' ? e.who : e.cat === e.name ? '' : e.cat];
 }
-const entry = e => { const [n, s] = describe(e), c = costOf(e); return row('open', e.id, e.type, n, [date(e.date), s].filter(Boolean).join(' · '), `${c ? zl(c) : ''}${e.odo ? `<small>${km(e.odo)}</small>` : ''}`, e.type === 'fault' && e.status === 'open' ? 'red' : ''); };
+const entry = e => { const [n, s] = describe(e), c = costOf(e); return row('open', e.id, e.type === 'trip' ? 'odo' : e.type, n, [date(e.date), s].filter(Boolean).join(' · '), `${c ? zl(c) : ''}${e.odo ? `<small>${km(e.odo)}</small>` : ''}`, e.type === 'fault' && e.status === 'open' ? 'red' : ''); };
 function log() {
   const L = sorted().filter(e => filter === 'all' || e.type === filter); let m = '', out = '';
   for (const e of L) { const k = e.date.slice(0, 7); if (k !== m) { m = k; const s = day(k + '-01').toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' }); out += `<p class="month">${s[0].toUpperCase() + s.slice(1)}</p>`; } out += entry(e); }
-  return `<h1>Dziennik</h1><div class="chips">${[['all', 'Wszystko'], ['service', 'Serwis'], ['fault', 'Usterki'], ['fuel', 'Tankowania'], ['cost', 'Wydatki'], ['check', 'Kontrole']].map(([k, n]) => `<button class="chip" data-act="filter" data-arg="${k}" aria-pressed="${filter === k}">${n}</button>`).join('')}</div>${filter === 'service' ? row('plans', '', 'cal', 'Plan przeglądów', 'Terminy i odstępy') : ''}
+  return `<h1>Dziennik</h1><div class="chips">${[['all', 'Wszystko'], ['service', 'Serwis'], ['fault', 'Usterki'], ['fuel', 'Tankowania'], ['cost', 'Wydatki'], ['check', 'Kontrole'], ['trip', 'Komputer']].map(([k, n]) => `<button class="chip" data-act="filter" data-arg="${k}" aria-pressed="${filter === k}">${n}</button>`).join('')}</div>${filter === 'service' ? row('plans', '', 'cal', 'Plan przeglądów', 'Terminy i odstępy') : ''}
   ${out || `<p class="empty">${{ all: 'Tu pojawi się historia auta. Dodaj pierwszy wpis plusem na dole.', fault: 'Brak usterek. Oby tak zostało.' }[filter] || 'Nie ma jeszcze takich wpisów.'}</p>`}`;
 }
 const allCodes = () => { const mine = db.codes.map(c => ({ ...c, mine: true, why: c.why || [] })), k = new Set(mine.map(c => c.code)); return [...mine, ...CODES.filter(c => !k.has(c.code))]; };
@@ -150,11 +153,12 @@ function stats() {
   const head = `<h1>Statystyki</h1><div class="chips">${[['12', '12 miesięcy'], ['year', 'Ten rok'], ['all', 'Całość']].map(([k, n]) => `<button class="chip" data-act="period" data-arg="${k}" aria-pressed="${period === k}">${n}</button>`).join('')}</div>`;
   if (!L.length) return head + `<p class="empty">Statystyki policzą się z tankowań, serwisów i przebiegu. Dodaj pierwszy wpis plusem na dole.</p>`;
   const B = burns().filter(b => b.date >= from), bl = B.reduce((s, b) => s + b.l, 0), bk = B.reduce((s, b) => s + b.km, 0), fuel = L.filter(e => e.type === 'fuel' && e.liters && e.total), pl = fuel.reduce((s, e) => s + e.liters, 0), pz = fuel.reduce((s, e) => s + e.total, 0), pd = perDay();
+  const trips = L.filter(e => e.type === 'trip' && e.avg != null);
   const tile = (v, n) => `<div><b class="num">${v}</b><span>${n}</span></div>`;
   const months = Array.from({ length: 12 }, (_, i) => { const k = plusMonths(t.slice(0, 7) + '-01', i - 11), m = day(k); return { k: 'SLMKMCLSWPLG'[m.getMonth()], full: m.toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' }), v: db.log.filter(e => e.date.slice(0, 7) === k.slice(0, 7)).reduce((s, e) => s + costOf(e), 0) }; });
   const cats = Object.entries(money.reduce((o, e) => { const k = { fuel: 'Paliwo', service: 'Serwis', fault: 'Naprawy usterek' }[e.type] || e.cat || 'Inne'; o[k] = (o[k] || 0) + costOf(e); return o; }, {})).sort((a, b) => b[1] - a[1]);
   const F = L.filter(e => e.type === 'fault'), fixed = F.filter(e => e.status === 'fixed' && e.fixDate), cc = Object.entries(F.flatMap(e => e.codes || []).reduce((o, c) => (o[c] = (o[c] || 0) + 1, o), {})).sort((a, b) => b[1] - a[1]).slice(0, 4);
-  return `${head}<div class="tiles">${tile(zl(Math.round(total)), 'wydane razem')}${tile(dist ? nf(total / dist, 2) + ' zł' : '–', 'za każdy kilometr')}${tile(bk ? nf(bl / bk * 100, 1) + ' l' : '–', 'spalanie na 100 km')}${tile(dist ? km(dist) : '–', 'przejechane')}${tile(pl ? nf(pz / pl, 2) + ' zł' : '–', 'średnio za litr')}${tile(pd ? '≈ ' + km(Math.round(pd * 30.4 / 10) * 10) : '–', 'w miesiącu')}</div>
+  return `${head}<div class="tiles">${tile(zl(Math.round(total)), 'wydane razem')}${tile(dist ? nf(total / dist, 2) + ' zł' : '–', 'za każdy kilometr')}${tile(bk ? nf(bl / bk * 100, 1) + ' l' : '–', 'spalanie na 100 km')}${trips.length ? tile(nf(trips.reduce((s, e) => s + e.avg, 0) / trips.length, 1) + ' l', 'według komputera') : ''}${tile(dist ? km(dist) : '–', 'przejechane')}${tile(pl ? nf(pz / pl, 2) + ' zł' : '–', 'średnio za litr')}${tile(pd ? '≈ ' + km(Math.round(pd * 30.4 / 10) * 10) : '–', 'w miesiącu')}</div>
   ${bk ? '' : '<p class="soft">Spalanie policzy się po dwóch tankowaniach do pełna z wpisanym przebiegiem.</p>'}
   <h2>Wydatki, ostatnie 12 miesięcy</h2>${bars(months, v => zl(Math.round(v)))}
   ${B.length > 1 ? `<h2>Spalanie, l/100 km</h2>${lineChart(B.slice(-24))}` : ''}
@@ -171,7 +175,7 @@ function syncCtl() { on(c => $$('.ctl button').forEach(b => { const a = b.datase
 
 /* ---------- arkusze ---------- */
 let toastT, form = null;
-function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 3200); (sheet.open ? sheet : document.body).append(e); }
+function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 3200); ([$('#cluster'), sheet].find(d => d.open) || document.body).append(e); }
 function openSheet(title, body, sc) { sheet.innerHTML = `<div class="sh"><h2>${h(title)}</h2><button class="icon" data-act="close" aria-label="Zamknij">${I.x}</button></div>${body}`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; if (sc) stage(sc); }
 sheet.addEventListener('close', () => { form = null; document.body.append($('#toast')); render(); });
 sheet.addEventListener('click', e => { if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close(); });
@@ -195,11 +199,33 @@ function edit(type, e = {}) {
   }[type]();
   openSheet(isNew ? { odo: 'Aktualny przebieg', fuel: 'Tankowanie', service: 'Serwis', fault: 'Nowa usterka', cost: 'Wydatek', check: 'Szybka kontrola' }[type] : TYPES[type], `<form data-form="entry" novalidate>${body}<button class="btn main" style="margin-top:20px">Zapisz</button>${isNew ? '' : `<button type="button" class="btn del" data-act="del" data-arg="${e.id}">Usuń wpis</button>`}</form>`, type);
 }
+/* Komputer pokładowy: przepisane ekrany zamieniają się we wpisy, terminy i usterki */
+let cluster = null;
+const lastTrip = k => sorted().find(e => e.type === 'trip' && e[k] != null)?.[k];
+function cockpit(was = null) {
+  cluster ||= createCockpit($('#cluster'), { save: saveTrip, toast }); if (sheet.open) sheet.close();
+  const ks = SCREENS.filter(s => s.id !== 'fuel').flatMap(s => s.f.map(f => f.k));
+  cluster.open({ was, date: was?.date || iso(), max: plusDays(iso(), 1), values: was ? Object.fromEntries(ks.map(k => [k, was[k]])) : {}, hints: was ? {} : Object.fromEntries(ks.map(k => [k, k === 'odo' ? odoNow() : lastTrip(k)])) });
+}
+async function saveTrip({ values, msgs, full, date: when, was }) {
+  const { liters, total, ...v } = values, at = Date.now(), add = [], base = { date: when, odo: v.odo ?? null, note: '', photos: [] }, only = !Object.keys(v).some(k => k !== 'odo');
+  if (v.odo) { const o = oddOdo({ ...base, id: was?.id }); if (o && !confirm(o + ' Zapisać mimo to?')) return false; }
+  if (was) add.push({ ...base, ...v, note: was.note || '', photos: was.photos || [], id: was.id, at: was.at, type: 'trip' });
+  else if (Object.keys(v).length && !(only && liters)) add.push({ ...base, ...v, id: id(), at, type: only ? 'odo' : 'trip' });
+  if (liters) add.push({ ...base, id: id(), at: at + 1, type: 'fuel', liters, total: total ?? null, full, missed: false });
+  for (const m of msgs) if (!db.log.some(e => e.type === 'fault' && e.status !== 'fixed' && e.name === m)) add.push({ ...base, id: id(), at: at + 2, type: 'fault', name: m, codes: [], status: 'open', fixDate: '', fix: '', cost: null, note: 'Komunikat z komputera pokładowego' });
+  // termin z ekranu działa jak pozycja planu liczona od dziś; starszy odczyt nie nadpisuje nowszego
+  for (const [tag, name, k, m] of [['ckSrv', 'Przegląd według komputera', 'srvKm', 'srvMo'], ['ckOil', 'Wymiana oleju według komputera', 'oilKm', 'oilMo']]) if (v[k] != null || v[m] != null) {
+    let p = db.plans.find(x => x.tag === tag); if (p && p.date > when) continue; if (!p) db.plans.push(p = { id: id(), tag }); Object.assign(p, { name, km: v[k] ?? 0, months: v[m] ?? 0, date: when, odo: v.odo ?? odoNow(), zero: v[k] === 0 || v[m] === 0 });
+  }
+  const ids = new Set(add.map(e => e.id)); db.log = db.log.filter(e => !ids.has(e.id)).concat(add); if (!await save()) return false;
+  setTimeout(() => { render(); on(c => { c.flash(); if (msgs.length) c.blink(3); }); toast(add.length > 1 ? `Zapisane: ${add.length} ${plural(add.length, 'wpis', 'wpisy', 'wpisów')}` : 'Zapisane'); }, 60); return true;
+}
 function show(e) {
   const [n] = describe(e), l = (k, v) => v ? `<div class="row"><div class="soft">${k}</div><div class="end">${v}</div></div>` : '', c = costOf(e);
   const b = e.type === 'fuel' && burns().find(x => x.date === e.date);
   openSheet(n, `${l('Data', date(e.date))}${l('Przebieg', e.odo && km(e.odo))}${l('Koszt', c && zl(c))}${e.type === 'fuel' ? l('Cena litra', e.liters && e.total && nf(e.total / e.liters, 2) + ' zł') + l('Spalanie od ostatniego pełna', b && nf(b.v, 1) + ' l/100 km') : ''}${l('Wykonanie', h(e.who))}${l('Rodzaj', h(e.cat))}${e.type === 'fault' ? l('Stan', { open: '<span class="red">Otwarta</span>', watch: 'Obserwuję', fixed: 'Naprawiona ' + (e.fixDate ? date(e.fixDate) : '') }[e.status]) + l('Co pomogło', h(e.fix)) + (e.codes || []).map(x => row('code', x, 'code', x, allCodes().find(q => q.code === x)?.name || 'Spoza bazy')).join('') : ''}
-  ${e.type === 'check' ? CHECKS.map(x => l(x[1], e.items?.[x[0]] ? 'OK' : '<span class="amber">nie sprawdzono</span>')).join('') : ''}${e.note ? `<p class="det">${h(e.note)}</p>` : ''}${e.photos?.length ? `<div class="pics">${e.photos.map(p => `<button data-act="pic" data-arg="${p}" aria-label="Powiększ zdjęcie"><img src="${photos[p] || ''}" alt=""></button>`).join('')}</div>` : ''}
+  ${e.type === 'trip' ? SCREENS.flatMap(s => s.f.map(f => f.k === 'odo' || e[f.k] == null ? '' : l(f.k === 'trip' ? 'Licznik częściowy' : s.name, `${nf(e[f.k], f.dec)} ${{ L: 'l', 'L/100': 'l/100 km', KM: 'km', Kms: 'km' }[f.u] || f.u}`))).join('') : ''}${e.type === 'check' ? CHECKS.map(x => l(x[1], e.items?.[x[0]] ? 'OK' : '<span class="amber">nie sprawdzono</span>')).join('') : ''}${e.note ? `<p class="det">${h(e.note)}</p>` : ''}${e.photos?.length ? `<div class="pics">${e.photos.map(p => `<button data-act="pic" data-arg="${p}" aria-label="Powiększ zdjęcie"><img src="${photos[p] || ''}" alt=""></button>`).join('')}</div>` : ''}
   ${e.type === 'fault' && e.status !== 'fixed' ? `<button class="btn main" data-act="fixed" data-arg="${e.id}">Naprawiona</button>` : ''}<button class="btn" data-act="edit" data-arg="${e.id}">Zmień</button>`, e.type === 'fault' && e.status === 'fixed' ? 'service' : e.type);
 }
 function codeSheet(arg) {
@@ -264,6 +290,8 @@ const FORMS = {
     if (type === 'fault') { e.codes = [...new Set(d.get('codes').split(/[,;\s]+/).map(norm).filter(Boolean))]; e.status = d.get('status'); e.fixDate = e.status === 'fixed' ? d.get('fixDate') || iso() : ''; if (e.status !== 'fixed') { e.fix = ''; e.cost = null; } }
     if (e.odo) { const o = oddOdo(e); if (o && !confirm(o + ' Zapisać mimo to?')) return; }
     if (type === 'service') { e.plans = db.plans.filter(p => d.has('p_' + p.id)).map(p => p.id); for (const p of db.plans) if (e.plans.includes(p.id)) { if (p.key) { const due = plusMonths(e.date, p.months); if (due > (p.due || '')) p.due = due; } else if (!p.date || e.date >= p.date) { p.date = e.date; if (e.odo) p.odo = e.odo; } } }
+    // odczyt z komputera po serwisie jest nieaktualny, nowy trzeba przepisać z auta
+    if (type === 'service') db.plans = db.plans.filter(p => !(p.tag?.startsWith('ck') && e.plans.includes(p.id) && e.date >= p.date));
     try { for (const p of e.photos) if (fresh[p]) await putPhoto(p, fresh[p]); for (const p of was.photos || []) if (!e.photos.includes(p)) await putPhoto(p); } catch { return toast('Zabrakło miejsca na zdjęcia.'); }
     db.log = db.log.filter(x => x.id !== e.id).concat(e); await done('Zapisane');
   },
@@ -285,8 +313,8 @@ let armed = '';
 const sure = (k, t, b) => { if (armed === k) { armed = ''; return true; } armed = k; b.textContent = t; setTimeout(() => { if (armed === k) armed = ''; }, 4000); return false; };
 const ACT = {
   tab(k) { tab = k; if (k !== 'codes') query = ''; render(true); }, filter(k) { filter = k; render(); }, period(k) { period = k; render(); }, faults() { tab = 'log'; filter = 'fault'; render(true); },
-  add() { openSheet('Co dodać?', Object.entries(TYPES).map(([k, n]) => row('new', k, k, n, { fuel: 'Litry, koszt i spalanie', service: 'Wymiany, naprawy, przeglądy', fault: 'Objawy i kody błędów', cost: 'Ubezpieczenie, opony, mycie', odo: 'Sam stan licznika', check: 'Płyny, opony, światła' }[k])).join(''), 'add'); },
-  new: k => edit(k), edit: k => edit(byId(k).type, byId(k)), open: k => show(byId(k)), close: () => sheet.close(), settings, plans: plansSheet, plan: planSheet, code: codeSheet,
+  add() { openSheet('Co dodać?', Object.entries(TYPES).filter(([k]) => k !== 'odo').map(([k, n]) => row('new', k, k === 'trip' ? 'odo' : k, n, { trip: 'Przebieg, spalanie, zasięg i komunikaty', fuel: 'Litry, koszt i spalanie', service: 'Wymiany, naprawy, przeglądy', fault: 'Objawy i kody błędów', cost: 'Ubezpieczenie, opony, mycie', odo: 'Sam stan licznika', check: 'Płyny, opony, światła' }[k])).join(''), 'add'); },
+  new: k => k === 'trip' || k === 'odo' ? cockpit() : edit(k), edit: k => byId(k).type === 'trip' ? cockpit(byId(k)) : edit(byId(k).type, byId(k)), open: k => show(byId(k)), close: () => sheet.close(), settings, plans: plansSheet, plan: planSheet, code: codeSheet,
   fixed(k) { edit('fault', { ...byId(k), status: 'fixed' }); }, codefault(a) { const [c, m] = a.split('@'), r = m && RENAULT.find(q => q.code === c && q.mod === m), x = brief(c); edit('fault', { codes: [c], name: r ? MODS[m] + ': ' + r.name : /^(Spoza|Znaczenie)/.test(x.name) ? '' : x.name }); }, mod(k) { const x = $('#mods').scrollLeft; mod = k; $('#codes').innerHTML = codeList(); $('#mods').scrollLeft = x; },
   todos() { openSheet('Przypomnienia', todos().map(x => row(x.act, x.arg, '', x.name, x.text, '', cls(x.s))).join(''), 'plan'); },
   addcode(c) { const x = db.codes.find(q => q.code === c) || { code: c, sev: 2 }; openSheet('Własny kod', `<form data-form="code" novalidate>${F('code', 'Kod', x.code, 'autocapitalize="characters" autocomplete="off" placeholder="Np. DF123"')}${F('name', 'Co oznacza', x.name)}${`<label class="f"><span>Pilność</span></label>` + seg('sev', [[1, 'Obserwuj'], [2, 'Wkrótce'], [3, 'Pilne']], x.sev)}<label class="f"><span>Co sprawdzić, każda rzecz w nowej linii</span><textarea name="why">${h((x.why || []).join('\n'))}</textarea></label><button class="btn main" style="margin-top:20px">Zapisz</button></form>`, 'service'); },
@@ -297,7 +325,7 @@ const ACT = {
   pickpic: () => $('#pick').click(), pic(k) { const src = photos[k] || form?.fresh?.[k]; const d = document.createElement('div'); d.style.cssText = 'position:sticky;inset:0;z-index:3;margin-bottom:12px'; d.innerHTML = `<img class="big" src="${src}" alt="Zdjęcie do wpisu">${form?.fresh ? '<button type="button" class="btn del">Usuń zdjęcie</button>' : ''}`; $('.shown', sheet)?.remove(); d.className = 'shown'; $('.pics', sheet).before(d); d.querySelector('img').onclick = () => d.remove(); const x = d.querySelector('button'); if (x) x.onclick = () => { form.photos = form.photos.filter(p => p !== k); d.remove(); $('.pics', sheet).innerHTML = pics(); }; },
   async export() { if (await share(new File([JSON.stringify({ app: 'laguna', db, photos })], `laguna-${iso()}.json`, { type: 'application/json' }))) { db.backup = iso(); await save(); sheet.close(); toast('Kopia gotowa'); } }, import: () => $('#load').click(),
   ics: () => share(new File([ics()], 'laguna.ics', { type: 'text/calendar' })),
-  csv() { const q = s => { s = String(s ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; }; return share(new File(['\ufeff' + [['Data', 'Rodzaj', 'Opis', 'Przebieg', 'Koszt', 'Litry', 'Kody', 'Stan', 'Notatka'], ...sorted().map(e => [e.date, TYPES[e.type], describe(e)[0], e.odo, comma(costOf(e) || ''), comma(e.liters), (e.codes || []).join(' '), e.status ? { open: 'otwarta', watch: 'obserwuję', fixed: 'naprawiona' }[e.status] : '', e.note])].map(r => r.map(q).join(';')).join('\r\n')], `laguna-historia-${iso()}.csv`, { type: 'text/csv' })); },
+  csv() { const q = s => { s = String(s ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; }; return share(new File(['\ufeff' + [['Data', 'Rodzaj', 'Opis', 'Przebieg', 'Koszt', 'Litry', 'Kody', 'Stan', 'Notatka'], ...sorted().map(e => [e.date, TYPES[e.type], e.type === 'trip' ? describe(e)[1] : describe(e)[0], e.odo, comma(costOf(e) || ''), comma(e.liters), (e.codes || []).join(' '), e.status ? { open: 'otwarta', watch: 'obserwuję', fixed: 'naprawiona' }[e.status] : '', e.note])].map(r => r.map(q).join(';')).join('\r\n')], `laguna-historia-${iso()}.csv`, { type: 'text/csv' })); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act]?.(b.dataset.arg, b); });
 document.addEventListener('input', e => { if (e.target.id === 'q') { query = e.target.value; $('#codes').innerHTML = codeList(); } });
@@ -319,7 +347,7 @@ document.addEventListener('pointerdown', tip); document.addEventListener('pointe
 /* ---------- start ---------- */
 try { await openDb(); } catch { toast('Telefon nie pozwala zapisywać danych. Wyłącz tryb prywatny.'); }
 render(true); navigator.storage?.persist?.();
-if ('serviceWorker' in navigator && location.protocol === 'https:') { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {}); let re = 0; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !re && !sheet.open) { re = 1; location.reload(); } }); }
+if ('serviceWorker' in navigator && location.protocol === 'https:') { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {}); let re = 0; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !re && !sheet.open && !$('#cluster').open) { re = 1; location.reload(); } }); }
 try {
   const { createCar } = await import('./car.js'); car = await createCar($('#car')); document.fonts.load('400 40px Saira').finally(plate);
   scene = ''; tabScene(); car.S.shift = car.S.shiftTo; car.blink(2); setTimeout(() => { car.lights(true); syncCtl(); }, 700); syncCtl();
