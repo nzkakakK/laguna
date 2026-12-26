@@ -1,7 +1,9 @@
 import { CODES, SEV, norm, explain } from './codes.js';
 import { MODS, RENAULT, parse, base, hints } from './renault.js';
 import { createCockpit, SCREENS, MESSAGES } from './cockpit.js';
-export const VERSION = 7;
+import { estimate, TANK } from './trip.js';
+import { MANUAL } from './manual.js';
+export const VERSION = 8;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view'), dock = $('#dock'), sheet = $('#sheet');
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -79,10 +81,10 @@ let car = null, tab = 'home', filter = 'all', period = '12', query = '';
 const on = f => { if (car) f(car); };
 const SCENES = { // co robi auto na danym ekranie i w danym formularzu
   home: { v: 'home', o: [], shift: .37, sway: true }, log: { v: 'boot', o: ['tailgate'], shift: .2 }, faults: { v: 'front', o: [], shift: .2, haz: true }, codes: { v: 'engine', o: ['hood'], shift: .22 }, stats: { v: 'drive', o: [], shift: .19, speed: 11 },
-  fuel: { v: 'fuel', o: ['fuel'], shift: .18 }, service: { v: 'engine', o: ['hood'], shift: .18 }, fault: { v: 'front', o: [], shift: .17, haz: true }, cost: { v: 'cabin', o: ['doorFL'], shift: .18 }, odo: { v: 'drive', o: [], shift: .17, speed: 15 }, check: { v: 'top', o: ['hood', 'tailgate', 'doorFL', 'doorFR'], shift: .19 }, trip: { v: 'cabin', o: ['doorFL'], shift: .18 }, add: { v: 'cabin', o: ['doorFL', 'doorRL'], shift: .2 }, settings: { v: 'tail', o: [], shift: .18 }, plan: { v: 'side', o: [], shift: .18 }, tyres: { v: 'wheel', o: [], shift: .19 },
+  fuel: { v: 'fuel', o: ['fuel'], shift: .18 }, service: { v: 'engine', o: ['hood'], shift: .18 }, fault: { v: 'front', o: [], shift: .17, haz: true }, cost: { v: 'cabin', o: ['doorFL'], shift: .18 }, odo: { v: 'drive', o: [], shift: .17, speed: 15 }, check: { v: 'top', o: ['hood', 'tailgate', 'doorFL', 'doorFR'], shift: .19 }, trip: { v: 'cabin', o: ['doorFL'], shift: .18 }, add: { v: 'cabin', o: ['doorFL', 'doorRL'], shift: .2 }, settings: { v: 'tail', o: [], shift: .18 }, plan: { v: 'side', o: [], shift: .18 }, tyres: { v: 'wheel', o: [], shift: .19 }, front: { v: 'front', o: [], shift: .18 }, cabin: { v: 'cabin', o: ['doorFL'], shift: .18 }, tail: { v: 'tail', o: [], shift: .18 }, route: { v: 'drive', o: [], shift: .17, speed: 22 },
 };
 let scene = '';
-function stage(name) { if (scene === name) return; scene = name; on(c => { const s = SCENES[name] || SCENES.home; c.look(s.v, { shift: s.shift, sway: s.sway }); c.open(s.o); c.drive(s.speed || 0); if (!!s.haz !== c.warns) c.hazard(!!s.haz); }); }
+function stage(name) { if (scene === name) return; scene = name; on(c => { const s = SCENES[name] || SCENES.home; c.look(s.v, { shift: s.shift, sway: s.sway }); c.open(s.o); c.drive(s.speed || 0); c.fog(false); if (!!s.haz !== c.warns) c.hazard(!!s.haz); }); }
 const tabScene = () => stage(tab === 'log' && filter === 'fault' && db.log.some(e => e.type === 'fault' && e.status === 'open') ? 'faults' : tab);
 
 /* ---------- ekrany ---------- */
@@ -94,7 +96,7 @@ function home() {
   return `<div class="head"><div><h1>Laguna III</h1><p class="soft">Grandtour${db.car.plate ? ' · ' + h(db.car.plate) : ''}</p></div><button class="icon" data-act="settings" aria-label="Ustawienia">${I.gear}</button></div>
   <div class="gap"></div>
   <div class="ctl">${[['lights', 'light', 'Światła'], ['hazard', 'warn', 'Światła awaryjne'], ['hood', 'hood', 'Maska'], ['doors', 'door', 'Drzwi'], ['tailgate', 'boot', 'Bagażnik']].map(([a, i, n]) => `<button data-act="ctl" data-arg="${a}" class="${a === 'hazard' ? 'warn' : ''}" aria-label="${n}" aria-pressed="false">${I[i]}</button>`).join('')}</div>
-  <button class="odo num" data-act="new" data-arg="odo"><b>${o == null ? '– – –' : nf(o)}</b><span>km</span></button><div style="height:12px"></div>${list}${t.length > 2 ? `<button class="row opt" data-act="todos"><div class="soft">Jeszcze ${t.length - 2} ${plural(t.length - 2, 'przypomnienie', 'przypomnienia', 'przypomnień')}</div></button>` : ''}`;
+  <button class="odo num" data-act="new" data-arg="odo"><b>${o == null ? '– – –' : nf(o)}</b><span>km</span></button><div class="quick"><button class="chip" data-act="route">Trasa</button><button class="chip" data-act="manual">Ściąga</button></div>${list}${t.length > 2 ? `<button class="row opt" data-act="todos"><div class="soft">Jeszcze ${t.length - 2} ${plural(t.length - 2, 'przypomnienie', 'przypomnienia', 'przypomnień')}</div></button>` : ''}`;
 }
 function describe(e) {
   if (e.type === 'fuel') return [e.liters ? nf(e.liters, 2) + ' l' : 'Tankowanie', e.full ? 'do pełna' : ''];
@@ -256,6 +258,36 @@ function planSheet(k) {
   const p = db.plans.find(x => x.id === k) || { name: '', km: '', months: 12 }, doc = !!p.key; form = { plan: k };
   openSheet(doc ? p.name : p.id ? p.name : 'Nowa pozycja', `<form data-form="plan" novalidate>${doc ? F('due', 'Ważne do', p.due, 'type="date"') : `${F('name', 'Nazwa', p.name, 'required')}<div class="two">${F('km', 'Co ile km', p.km || '', int + ' placeholder="bez limitu"')}${F('months', 'Co ile miesięcy', p.months || '', int + ' placeholder="bez limitu"')}</div><h2>Ostatnio zrobione</h2><div class="two">${F('date', 'Data', p.date, 'type="date"')}${F('odo', 'Przebieg, km', p.odo, int)}</div>`}<button class="btn main" style="margin-top:20px">Zapisz</button>${doc && p.due ? `<button type="button" class="btn" data-act="renew" data-arg="${p.id}">Odnowione na kolejny rok</button>` : ''}${p.id && !doc ? `<button type="button" class="btn" data-act="plandone" data-arg="${p.id}">Zrobione teraz</button><button type="button" class="btn del" data-act="delplan" data-arg="${p.id}">Usuń z planu</button>` : ''}</form>`, doc ? 'cost' : 'service');
 }
+/* ---------- kalkulator trasy ---------- */
+const avgNow = () => { const b = burns(), e = estimate(db.log, { date: iso(), avg0: b.length ? b[b.length - 1].v : null }); return { avg: e.avg ?? e.A, lvl: e.lvl }; };
+export function routeCalc({ dist, back, avg, price, fuel, people }) {
+  if (!(dist > 0) || !(avg > 0)) return null; const way = dist * (back ? 2 : 1), need = way * avg / 100, cost = price > 0 ? need * price : null, range = fuel != null ? fuel / avg * 100 : null, left = fuel != null ? fuel - need : null;
+  // rezerwa jak w aucie: kontrolka zapala się, gdy zostaje ok. 50 km
+  const spare = 50 * avg / 100, stops = left == null || left >= spare ? 0 : Math.ceil((need + spare - fuel) / Math.max(1, TANK - spare));
+  return { way, need, cost, each: cost != null && people > 1 ? cost / people : null, range, left, ok: left == null ? null : left >= spare, tight: left != null && left >= 0 && left < spare, stops, add: stops ? need + spare - fuel : 0, until: stops ? Math.max(0, Math.floor(range - 50)) : null };
+}
+const routeOut = f => {
+  const v = k => num(f.elements[k].value), r = routeCalc({ dist: v('dist'), back: f.elements.back.checked, avg: v('avg'), price: v('price'), fuel: v('fuel'), people: v('people') || 1 });
+  if (!r) return `<p class="soft">${v('dist') > 0 ? 'Podaj średnie spalanie.' : 'Podaj, ile kilometrów masz do przejechania.'}</p>`;
+  const t = (b, n) => `<div><b class="num">${b}</b><span>${n}</span></div>`;
+  const msg = r.ok == null ? '<p class="soft">Podaj, ile masz paliwa, a powiem, czy dojedziesz bez tankowania.</p>' : r.ok ? `<p>Dojedziesz bez tankowania. Zostanie ok. ${nf(r.left, 0)} l, czyli ${km(Math.round(r.left / v('avg') * 100))}.</p>` : `<p class="${r.tight ? 'amber' : 'red'}">${r.tight ? 'Dojedziesz na rezerwie, lepiej zatankuj po drodze.' : 'Nie dojedziesz bez tankowania.'}</p><p class="soft">${r.until > 0 ? `Zatankuj najdalej po ${km(r.until)}.` : 'Zatankuj przed wyjazdem.'} Na całą trasę dolej co najmniej ${nf(Math.ceil(r.add), 0)} l${r.stops > 1 ? `, potrzebne będą ${r.stops} ${plural(r.stops, 'tankowanie', 'tankowania', 'tankowań')}` : ''}.</p>`;
+  return `<div class="tiles">${r.cost != null ? t(zl(Math.round(r.cost)), 'za paliwo') : ''}${t(nf(r.need, 1) + ' l', 'zużyjesz na ' + km(r.way))}${r.each != null ? t(zl(Math.round(r.each)), 'na osobę') : ''}</div>${msg}`;
+};
+function route() {
+  const { avg, lvl } = avgNow(), last = sorted().find(e => e.type === 'fuel' && e.liters && e.total), n = (x, d) => x == null ? '' : comma(+x.toFixed(d));
+  openSheet('Trasa', `<form id="route" novalidate>${F('dist', 'Ile kilometrów w jedną stronę', '', dec + ' placeholder="Np. 320"')}${ck('back', 'Tam i z powrotem', false)}<div class="two">${F('avg', 'Spalanie, l/100 km', n(avg, 1), dec)}${F('price', 'Cena litra, zł', last ? n(last.total / last.liters, 2) : '', dec)}${F('fuel', 'Paliwo w baku, l', n(lvl, 0), dec + ` placeholder="Pełny: ${TANK}"`)}${F('people', 'Na ile osób', '1', int)}</div><div id="routeout" aria-live="polite"></div></form><p class="soft" style="font-size:14px;margin-top:14px">${avg || lvl ? 'Spalanie, cena i paliwo są z Twoich ostatnich wpisów. Możesz je zmienić.' : 'Po kilku wpisach spalanie, cena i paliwo uzupełnią się same.'}</p>`, 'route');
+  $('#routeout').innerHTML = routeOut($('#route'));
+}
+
+/* ---------- ściąga z instrukcji ---------- */
+const OWN = [['tyre', 'Ciśnienie w oponach', 'Np. 2,3 / 2,1, naklejka w drzwiach kierowcy'], ['tyreSize', 'Rozmiar opon', 'Np. z boku opony'], ['oil', 'Olej silnikowy', 'Klasa i lepkość'], ['oilQty', 'Ile oleju wchodzi', 'Z faktury po wymianie'], ['wipers', 'Długości wycieraczek', 'Zmierz stare pióra'], ['battery', 'Akumulator', 'Pojemność i prąd z etykiety']];
+const manual = () => openSheet('Ściąga', row('own', '', '', 'Twoje liczby', OWN.filter(o => db.car[o[0]]).map(o => o[1]).join(', ') || 'Ciśnienie, olej, opony, wycieraczki') + MANUAL.map(m => row('page', m.id, '', m.name, m.sub)).join('') + '<p class="soft" style="font-size:14px;margin-top:14px">Z polskiej instrukcji obsługi Laguny III po liftingu. Działa bez internetu.</p>', 'service');
+function page(k) {
+  const m = MANUAL.find(x => x.id === k), li = ([n, v, s, car]) => `<${car ? `button data-act="show" data-arg="${car}"` : 'div'} class="row"><div><b>${h(n)}</b>${s ? `<small>${h(s)}</small>` : ''}</div><div class="end num">${h(v)}</div></${car ? 'button' : 'div'}>`;
+  openSheet(m.name, `${m.id === 'bulbs' ? '<p class="soft">Dotknij pozycji, a auto pokaże, gdzie to jest.</p>' : ''}${m.parts.map(p => `${p.h ? `<h2>${h(p.h)}</h2>` : ''}${p.list ? p.list.map(li).join('') : ''}${p.steps ? `<ol class="steps">${p.steps.map(x => `<li>${h(x)}</li>`).join('')}</ol>` : ''}${p.note ? `<p class="det">${h(p.note)}</p>` : ''}${p.warn ? `<p class="amber" style="margin-top:14px">${h(p.warn)}</p>` : ''}`).join('')}<p class="soft" style="font-size:14px;margin-top:18px">Instrukcja obsługi, strony ${m.p}</p><button class="btn" data-act="manual">Wróć do ściągi</button>`, m.scene);
+}
+const own = () => openSheet('Twoje liczby', `<form data-form="own" novalidate><p class="soft">Tego nie ma w instrukcji albo zależy od Twojego auta. Wpisz raz i miej pod ręką.</p>${OWN.map(([k, n, p]) => F(k, n, db.car[k], `placeholder="${p}"`)).join('')}<button class="btn main" style="margin-top:20px">Zapisz</button></form><button class="btn" data-act="manual">Wróć do ściągi</button>`, 'tyres');
+
 function settings() {
   const c = db.car; openSheet('Ustawienia', `<form data-form="settings" novalidate><div class="two">${F('plate', 'Numer rejestracyjny', c.plate, 'autocapitalize="characters" autocomplete="off" maxlength="10"')}${F('year', 'Rocznik', c.year, int + ' maxlength="4"')}</div>${sel('engine', 'Silnik', Object.entries(ENGINES).map(([k, v]) => [k, v[0]]), c.engine)}${F('tyre', 'Ciśnienie w oponach', c.tyre, 'placeholder="Z naklejki na aucie, np. 2,3 / 2,1"')}${F('note', 'VIN, kod lakieru, inne', c.note)}
   <label class="f"><span>Przypominaj o przebiegu</span></label>${seg('odo', [[7, 'Co tydzień'], [14, 'Co 2 tygodnie'], [30, 'Co miesiąc']], db.rhythm.odo)}<label class="f"><span>Przypominaj o kontroli płynów, opon i świateł</span></label>${seg('check', [[7, 'Co tydzień'], [14, 'Co 2 tygodnie'], [30, 'Co miesiąc']], db.rhythm.check)}<button class="btn main" style="margin-top:20px">Zapisz</button></form>
@@ -313,10 +345,11 @@ const FORMS = {
     const [, fuel, belt] = ENGINES[db.car.engine], want = (tag, name, k, m, yes) => { const has = db.plans.find(p => p.tag === tag); if (yes && !has) db.plans.push({ id: id(), tag, name, km: k, months: m, date: '', odo: null }); if (!yes && has && !has.date && has.odo == null) db.plans = db.plans.filter(p => p !== has); };
     want('belt', 'Pasek rozrządu', 120000, 60, belt === 1); want('ff', 'Filtr paliwa', 60000, 48, fuel === 'on'); want('spark', 'Świece zapłonowe', 60000, 48, fuel === 'pb'); plate(); await done('Zapisane');
   },
+  async own(d) { for (const [k] of OWN) db.car[k] = d.get(k).trim(); if (!await save()) return; manual(); on(c => c.flash()); toast('Zapisane'); },
   async code(d) { const c = { code: norm(d.get('code')), name: d.get('name').trim(), sev: +d.get('sev'), why: d.get('why').split(/[\n;]/).map(s => s.trim()).filter(Boolean) }; if (!c.code || !c.name) return toast('Podaj kod i jego znaczenie.'); db.codes = db.codes.filter(x => x.code !== c.code).concat(c); await done('Dodane do bazy'); },
 };
 async function done(t, back) { if (!await save()) return; if (back) { render(); plansSheet(); } else sheet.close(); on(c => c.flash()); toast(t); }
-document.addEventListener('submit', async e => { e.preventDefault(); const b = $('.btn.main', e.target); b.disabled = true; try { await FORMS[e.target.dataset.form](new FormData(e.target)); } catch (x) { if (x !== 'stop') { console.error(x); toast('Coś poszło nie tak. Spróbuj jeszcze raz.'); } } b.disabled = false; });
+document.addEventListener('submit', async e => { e.preventDefault(); if (e.target.id === 'route') { document.activeElement?.blur(); return; } const b = $('.btn.main', e.target); b.disabled = true; try { await FORMS[e.target.dataset.form](new FormData(e.target)); } catch (x) { if (x !== 'stop') { console.error(x); toast('Coś poszło nie tak. Spróbuj jeszcze raz.'); } } b.disabled = false; });
 const byId = k => db.log.find(e => e.id === k);
 let armed = '';
 const sure = (k, t, b) => { if (armed === k) { armed = ''; return true; } armed = k; b.textContent = t; setTimeout(() => { if (armed === k) armed = ''; }, 4000); return false; };
@@ -325,6 +358,8 @@ const ACT = {
   add() { openSheet('Co dodać?', Object.entries(TYPES).filter(([k]) => k !== 'odo').map(([k, n]) => row('new', k, k === 'trip' ? 'odo' : k, n, { trip: 'Przebieg, spalanie, zasięg i komunikaty', fuel: 'Litry, koszt i spalanie', service: 'Wymiany, naprawy, przeglądy', fault: 'Objawy i kody błędów', cost: 'Ubezpieczenie, opony, mycie', odo: 'Sam stan licznika', check: 'Płyny, opony, światła' }[k])).join(''), 'add'); },
   new: k => k === 'trip' || k === 'odo' ? cockpit() : edit(k), edit: k => byId(k).type === 'trip' ? cockpit(byId(k)) : edit(byId(k).type, byId(k)), open: k => show(byId(k)), close: () => sheet.close(), settings, plans: plansSheet, plan: planSheet, code: codeSheet,
   fixed(k) { edit('fault', { ...byId(k), status: 'fixed' }); }, codefault(a) { const [c, m] = a.split('@'), r = m && RENAULT.find(q => q.code === c && q.mod === m), x = brief(c); edit('fault', { codes: [c], name: r ? MODS[m] + ': ' + r.name : /^(Spoza|Znaczenie)/.test(x.name) ? '' : x.name }); }, mod(k) { const x = $('#mods').scrollLeft; mod = k; $('#codes').innerHTML = codeList(); $('#mods').scrollLeft = x; },
+  route, manual, own, page,
+  show(k) { on(c => { const back = ['brake', 'rblink', 'rear', 'boot'].includes(k); c.look(back ? 'tail' : 'front', { shift: .18 }); c.open(k === 'boot' ? ['tailgate'] : []); if (k === 'beam') { c.lights(true); c.flash(); } c.fog(k === 'fog'); if (k === 'brake') c.brake(); if (k === 'rear') c.lights(true); if (k.endsWith('blink')) c.blink(3); }); scene = 'c'; },
   todos() { openSheet('Przypomnienia', todos().map(x => row(x.act, x.arg, '', x.name, x.text, '', cls(x.s))).join(''), 'plan'); },
   addcode(c) { const x = db.codes.find(q => q.code === c) || { code: c, sev: 2 }; openSheet('Własny kod', `<form data-form="code" novalidate>${F('code', 'Kod', x.code, 'autocapitalize="characters" autocomplete="off" placeholder="Np. DF123"')}${F('name', 'Co oznacza', x.name)}${`<label class="f"><span>Pilność</span></label>` + seg('sev', [[1, 'Obserwuj'], [2, 'Wkrótce'], [3, 'Pilne']], x.sev)}<label class="f"><span>Co sprawdzić, każda rzecz w nowej linii</span><textarea name="why">${h((x.why || []).join('\n'))}</textarea></label><button class="btn main" style="margin-top:20px">Zapisz</button></form>`, 'service'); },
   async del(k, b) { if (!sure(k, 'Na pewno usunąć?', b)) return; const e = byId(k); for (const p of e.photos || []) await putPhoto(p); db.log = db.log.filter(x => x !== e); await save(); sheet.close(); on(c => c.blink(1)); toast('Usunięte'); },
@@ -339,6 +374,7 @@ const ACT = {
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act]?.(b.dataset.arg, b); });
 document.addEventListener('input', e => { if (e.target.id === 'q') { query = e.target.value; $('#codes').innerHTML = codeList(); } });
+document.addEventListener('input', e => { const f = e.target.closest('#route'); if (f) $('#routeout').innerHTML = routeOut(f); });
 document.addEventListener('change', e => {
   const t = e.target; if (t.name === 'cat') $('#due').hidden = !DOC[t.value];
   if (t.name === 'status') { $('#fix').hidden = t.value !== 'fixed'; on(c => { c.hazard(t.value === 'open'); if (t.value === 'fixed') c.flash(); }); }
