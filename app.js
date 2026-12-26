@@ -1,7 +1,7 @@
 import { CODES, SEV, norm, explain } from './codes.js';
 import { MODS, RENAULT, parse, base, hints } from './renault.js';
 import { createCockpit, SCREENS } from './cockpit.js';
-export const VERSION = 5;
+export const VERSION = 6;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view'), dock = $('#dock'), sheet = $('#sheet');
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -251,7 +251,7 @@ function settings() {
   const c = db.car; openSheet('Ustawienia', `<form data-form="settings" novalidate><div class="two">${F('plate', 'Numer rejestracyjny', c.plate, 'autocapitalize="characters" autocomplete="off" maxlength="10"')}${F('year', 'Rocznik', c.year, int + ' maxlength="4"')}</div>${sel('engine', 'Silnik', Object.entries(ENGINES).map(([k, v]) => [k, v[0]]), c.engine)}${F('tyre', 'Ciśnienie w oponach', c.tyre, 'placeholder="Z naklejki na aucie, np. 2,3 / 2,1"')}${F('note', 'VIN, kod lakieru, inne', c.note)}
   <label class="f"><span>Przypominaj o przebiegu</span></label>${seg('odo', [[7, 'Co tydzień'], [14, 'Co 2 tygodnie'], [30, 'Co miesiąc']], db.rhythm.odo)}<label class="f"><span>Przypominaj o kontroli płynów, opon i świateł</span></label>${seg('check', [[7, 'Co tydzień'], [14, 'Co 2 tygodnie'], [30, 'Co miesiąc']], db.rhythm.check)}<button class="btn main" style="margin-top:20px">Zapisz</button></form>
   <h2>Przypomnienia w telefonie</h2><p class="soft">Ta apka nie wyśle powiadomienia, gdy jest zamknięta. Zrobi to Kalendarz, jeśli dodasz do niego terminy.</p><button class="btn" data-act="ics">Dodaj terminy do Kalendarza</button><button class="btn" data-act="plans">Plan przeglądów</button>
-  <h2>Kopia zapasowa</h2><p class="soft">Dane i zdjęcia są tylko w tym telefonie. Usunięcie apki je kasuje. ${db.backup ? 'Ostatnia kopia: ' + date(db.backup) + '.' : 'Nie masz jeszcze kopii.'}</p><div class="two" style="margin-top:12px"><button class="btn" data-act="export">Zapisz kopię</button><button class="btn" data-act="import">Wczytaj kopię</button></div><button class="btn" data-act="csv">Historia do arkusza (CSV)</button><p class="soft" style="font-size:14px;margin-top:18px">Wersja aplikacji: ${VERSION}</p>`, 'settings');
+  <h2>Kopia zapasowa</h2><p class="soft">Dane i zdjęcia są tylko w tym telefonie. Usunięcie apki je kasuje. ${db.backup ? 'Ostatnia kopia: ' + date(db.backup) + '.' : 'Nie masz jeszcze kopii.'}</p><div class="two" style="margin-top:12px"><button class="btn" data-act="export">Zapisz kopię</button><button class="btn" data-act="import">Wczytaj kopię</button></div><button class="btn" data-act="csv">Historia do arkusza (CSV)</button><p class="soft" style="font-size:14px;margin-top:18px">Wersja aplikacji: ${VERSION}</p><button class="btn" data-act="update">Sprawdź aktualizację</button>`, 'settings');
 }
 
 /* ---------- pliki ---------- */
@@ -324,6 +324,7 @@ const ACT = {
   ctl(k) { on(c => { if (k === 'lights') c.lights(!c.lit); else if (k === 'hazard') c.hazard(!c.warns); else if (k === 'doors') { const o = !c.isOpen('doorFL'); for (const d of ['doorFL', 'doorFR', 'doorRL', 'doorRR']) if (c.isOpen(d) !== o) c.toggle(d); } else c.toggle(k); syncCtl(); }); },
   pickpic: () => $('#pick').click(), pic(k) { const src = photos[k] || form?.fresh?.[k]; const d = document.createElement('div'); d.style.cssText = 'position:sticky;inset:0;z-index:3;margin-bottom:12px'; d.innerHTML = `<img class="big" src="${src}" alt="Zdjęcie do wpisu">${form?.fresh ? '<button type="button" class="btn del">Usuń zdjęcie</button>' : ''}`; $('.shown', sheet)?.remove(); d.className = 'shown'; $('.pics', sheet).before(d); d.querySelector('img').onclick = () => d.remove(); const x = d.querySelector('button'); if (x) x.onclick = () => { form.photos = form.photos.filter(p => p !== k); d.remove(); $('.pics', sheet).innerHTML = pics(); }; },
   async export() { if (await share(new File([JSON.stringify({ app: 'laguna', db, photos })], `laguna-${iso()}.json`, { type: 'application/json' }))) { db.backup = iso(); await save(); sheet.close(); toast('Kopia gotowa'); } }, import: () => $('#load').click(),
+  async update(k, b) { b.disabled = true; try { if (!swReg) throw 0; await swReg.update(); if (swReg.installing || swReg.waiting || stale) { toast('Pobieram nową wersję…'); sheet.close(); } else toast('Masz najnowszą wersję'); } catch { toast('Nie udało się sprawdzić. Potrzebny internet.'); } b.disabled = false; },
   ics: () => share(new File([ics()], 'laguna.ics', { type: 'text/calendar' })),
   csv() { const q = s => { s = String(s ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; }; return share(new File(['\ufeff' + [['Data', 'Rodzaj', 'Opis', 'Przebieg', 'Koszt', 'Litry', 'Kody', 'Stan', 'Notatka'], ...sorted().map(e => [e.date, TYPES[e.type], e.type === 'trip' ? describe(e)[1] : describe(e)[0], e.odo, comma(costOf(e) || ''), comma(e.liters), (e.codes || []).join(' '), e.status ? { open: 'otwarta', watch: 'obserwuję', fixed: 'naprawiona' }[e.status] : '', e.note])].map(r => r.map(q).join(';')).join('\r\n')], `laguna-historia-${iso()}.csv`, { type: 'text/csv' })); },
 };
@@ -347,7 +348,16 @@ document.addEventListener('pointerdown', tip); document.addEventListener('pointe
 /* ---------- start ---------- */
 try { await openDb(); } catch { toast('Telefon nie pozwala zapisywać danych. Wyłącz tryb prywatny.'); }
 render(true); navigator.storage?.persist?.();
-if ('serviceWorker' in navigator && location.protocol === 'https:') { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {}); let re = 0; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !re && !sheet.open && !$('#cluster').open) { re = 1; location.reload(); } }); }
+// aktualizacje: iPhone zwykle wybudza apkę z tła zamiast uruchamiać, więc sprawdzamy też przy każdym powrocie
+let swReg = null, stale = false;
+const busy = () => sheet.open || $('#cluster').open;
+const refresh = () => { if (stale && !busy()) { stale = false; location.reload(); } };
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { swReg = r; }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { stale = true; refresh(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) swReg?.update().catch(() => {}); });
+  for (const d of [sheet, $('#cluster')]) d.addEventListener('close', () => setTimeout(refresh, 1500));
+}
 try {
   const { createCar } = await import('./car.js'); car = await createCar($('#car')); document.fonts.load('400 40px Saira').finally(plate);
   scene = ''; tabScene(); car.S.shift = car.S.shiftTo; car.blink(2); setTimeout(() => { car.lights(true); syncCtl(); }, 700); syncCtl();
