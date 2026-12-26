@@ -1,7 +1,7 @@
 import { CODES, SEV, norm, explain } from './codes.js';
 import { MODS, RENAULT, parse, base, hints } from './renault.js';
 import { createCockpit, SCREENS } from './cockpit.js';
-export const VERSION = 4;
+export const VERSION = 5;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view'), dock = $('#dock'), sheet = $('#sheet');
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -205,7 +205,7 @@ const lastTrip = k => sorted().find(e => e.type === 'trip' && e[k] != null)?.[k]
 function cockpit(was = null) {
   cluster ||= createCockpit($('#cluster'), { save: saveTrip, toast }); if (sheet.open) sheet.close();
   const ks = SCREENS.filter(s => s.id !== 'fuel').flatMap(s => s.f.map(f => f.k));
-  cluster.open({ was, date: was?.date || iso(), max: plusDays(iso(), 1), values: was ? Object.fromEntries(ks.map(k => [k, was[k]])) : {}, hints: was ? {} : Object.fromEntries(ks.map(k => [k, k === 'odo' ? odoNow() : lastTrip(k)])) });
+  cluster.open({ was, diesel: ENGINES[db.car.engine]?.[1] !== 'pb', date: was?.date || iso(), max: plusDays(iso(), 1), values: was ? Object.fromEntries(ks.map(k => [k, was[k]])) : {}, hints: was ? {} : Object.fromEntries(ks.map(k => [k, k === 'odo' ? odoNow() : lastTrip(k)])) });
 }
 async function saveTrip({ values, msgs, full, date: when, was }) {
   const { liters, total, ...v } = values, at = Date.now(), add = [], base = { date: when, odo: v.odo ?? null, note: '', photos: [] }, only = !Object.keys(v).some(k => k !== 'odo');

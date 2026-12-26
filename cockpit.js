@@ -1,4 +1,4 @@
-// Zestaw wskaźników i komputer pokładowy Laguny III. Układ, kolejność i napisy według instrukcji obsługi 1041-3.
+// Zestaw wskaźników i komputer pokładowy Laguny III. Kolejność i napisy według instrukcji obsługi 1041-3, wygląd według zdjęć zegarów.
 const $ = (s, r = document) => r.querySelector(s);
 const f = (k, u, max, dec = 0, len = 6) => ({ k, u, max, dec, len });
 export const SCREENS = [
@@ -20,48 +20,64 @@ export const MESSAGES = [
 ];
 const rad = a => a * Math.PI / 180, P = (cx, cy, r, a) => `${(cx + r * Math.sin(rad(a))).toFixed(1)} ${(cy - r * Math.cos(rad(a))).toFixed(1)}`;
 // kąt 0 = góra, rośnie zgodnie z ruchem wskazówek
-const REV = v => -130 + v / 7 * 260, KMH = v => -130 + v / 250 * 260, SMALL = v => -52 + v * 104;
-function dial(cx, cy, r, ang, max, big, small, label, red) {
-  let o = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#face)" stroke="#54585e" stroke-width="1.5"/><circle cx="${cx}" cy="${cy}" r="${r - 5}" fill="none" stroke="#000" stroke-width="2"/>`;
-  for (let v = 0; v <= max + 1e-6; v += small) { const b = Math.abs(v / big - Math.round(v / big)) < 1e-6; o += `<path d="M${P(cx, cy, r - 11, ang(v))}L${P(cx, cy, r - (b ? 23 : 17), ang(v))}" stroke="${red && v >= red ? '#e5484d' : '#d9dbde'}" stroke-width="${b ? 2.2 : 1}"/>`; }
-  for (const [v, t] of label) { const [x, y] = P(cx, cy, r - 38, ang(v)).split(' '); o += `<text x="${x}" y="${+y + 6}" class="dn">${t}</text>`; }
-  return o;
+const KMH = v => -124 + v * .886, SMALL = v => -32 + v * 64, C = { l: [-172, 239, 222], r: [553, 239, 222], w: [103, 406, 78], f: [287, 406, 78] };
+const wedge = (cx, cy, r, a, len, w, fill) => `<path d="M${P(cx, cy, r, a - w)}L${P(cx, cy, r, a + w)}L${P(cx, cy, r - len, a)}Z" fill="${fill}"/>`;
+const line = (cx, cy, r, a, len, col, w = 2) => `<path d="M${P(cx, cy, r, a)}L${P(cx, cy, r - len, a)}" stroke="${col}" stroke-width="${w}"/>`;
+const band = (cx, cy, r, a, b, w) => `<path d="M${P(cx, cy, r, a)}A${r} ${r} 0 0 1 ${P(cx, cy, r, b)}L${P(cx, cy, r - w, b)}A${r - w} ${r - w} 0 0 0 ${P(cx, cy, r - w, a)}Z" fill="#e23a30"/>`;
+const ring = ([cx, cy, r], w) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#face)" stroke="url(#chrome)" stroke-width="${w}"/><circle cx="${cx}" cy="${cy}" r="${r - w / 2 - .6}" fill="none" stroke="#000" stroke-width="1.5"/>`;
+const num = (cx, cy, r, a, t, z, col = '#f1f2f0') => { const [x, y] = P(cx, cy, r, a).split(' '); return `<text x="${x}" y="${+y + z * .36}" class="dn" font-size="${z}" style="fill:${col}">${t}</text>`; };
+// wskazówka: cienkie ostrze i szeroka, rozcięta nasada za osią
+const needle = (id, x, y, r) => `<circle cx="${x}" cy="${y}" r="${r * .15}" fill="#1b1d1f"/><g class="needle" id="${id}" style="transform-origin:${x}px ${y}px"><path d="M${x - r * .009} ${y - r * .9}h${r * .018}L${x + r * .026} ${y - r * .14}L${x + r * .042} ${y - r * .06}V${y + r * .08}L${x + r * .02} ${y + r * .3}h${-r * .04}L${x - r * .042} ${y + r * .08}V${y - r * .06}L${x - r * .026} ${y - r * .14}Z"/><path d="M${x - r * .015} ${y - r * .1}V${y + r * .29}M${x + r * .015} ${y - r * .1}V${y + r * .29}" stroke="#3a3d38" stroke-width="${r * .008}"/></g>`;
+// diesel ma obrotomierz do 5, benzyna do 7
+const revs = d => d ? { a: v => -126 + v * 45, top: 5, end: 5.5, red: 4.5, solid: 5.03 } : { a: v => -126 + v * 36, top: 7, end: 7, red: 6.05, solid: 6.42 };
+function tacho(d) {
+  const [x, y, r] = C.l, R = revs(d); let o = ring(C.l, 6);
+  for (let i = 0; i <= R.top * 4; i++) { const v = i / 4; if (v % 1 === 0 && !(v === 7)) o += wedge(x, y, r - 8, R.a(v), 27, 1.5, '#f1f2f0'); else if (v < R.red) o += line(x, y, r - 9, R.a(v), 20, '#f1f2f0'); }
+  for (let v = R.red; v < R.solid; v += .08) o += line(x, y, r - 9, R.a(v), 24, '#a8322c', 2.6);
+  o += band(x, y, r - 9, R.a(R.solid), R.a(R.end) - 2, 24) + line(x, y, r - 9, R.a(R.end), 26, '#e23a30', 3);
+  for (let v = 0; v <= R.top; v++) o += num(x, y, r - 54, R.a(v), v, 31, v === 7 ? '#e23a30' : undefined); return o + `<text x="${x}" y="${y - 88}" class="dn" font-size="15">x1000</text>`;
 }
-const car = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})" class="ln"><path d="M3 18.500H1.500V13.500Q2 9.500 6 8.500Q12 2.500 19 2Q26 1.500 31 6L36 9Q42 10 42.500 13V18.500H40M12.500 18.500H30.500"/><circle cx="7.700" cy="18.500" r="4"/><circle cx="35.200" cy="18.500" r="4"/></g>`;
-const pin = (x, y) => `<g transform="translate(${x} ${y})" class="ln"><circle cx="5" cy="5" r="3.600"/><path d="M5 9V20"/><path d="M12 19h2.500M17.500 19H20M23 19h2.500" stroke-width="2.600"/></g>`;
-const pump = (x, y) => `<g transform="translate(${x} ${y})" class="ln"><path d="M1.500 20V3.500Q1.500 1.500 3.500 1.500H10Q12 1.500 12 3.500V20M0 20H13.500M4 5H9.500V9H4ZM12 11H14Q15.500 11 15.500 13V16.500Q16 18.500 17.500 18.500T19 16.500V7L15.500 3.500"/></g>`;
-const ICON = { trip: pin(103, 122) + car(132, 121), pump: car(100, 121) + `<path d="M149 134H157M154 130.500L158 134L154 137.500" class="ln"/>` + pump(163, 121), pumpOnly: '' };
+function speedo() {
+  const [x, y, r] = C.r; let o = ring(C.r, 6);
+  for (let v = 10; v <= 280; v += 10) { const red = v === 50 || v === 90 || v === 130; o += (v - 10) % 40 === 0 ? wedge(x, y, r - 8, KMH(v), 27, 1.5, red ? '#c0392f' : '#f1f2f0') : line(x, y, r - 9, KMH(v), 20, '#f1f2f0'); }
+  for (let v = 10; v <= 270; v += 20) { const big = (v - 10) % 40 === 0; o += num(x, y, r - (big ? 60 : 54), KMH(v), v, big ? 28 : 20); } return o + `<text x="${x}" y="${y - 88}" class="dn" font-size="17">km/h</text>`;
+}
+const small = (k, icon) => { const [x, y, r] = C[k], py = y + 16; return ring(C[k], 4) + [0, .25, .5, .75, 1].map(t => k === 'w' && t === 1 || k === 'f' && t === 0 ? line(x, py, r * 1.03, SMALL(t), 15, k === 'f' ? '#e23a30' : '#d9dbd8', 11) : line(x, py, r * 1.06, SMALL(t), t === .5 ? 17 : 14, '#e8e9e7', 2)).join('') + icon + needle(k === 'w' ? 'wt' : 'nf', x, py, r * .92); };
+const car = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})" class="ln"><path d="M3 15H1V11L5 8L12 3H26L33 8L42 10V15H39M12 15H32"/><path d="M5 13L7 11H10L12 13V16L10 18H7L5 16ZM32 13L34 11H37L39 13V16L37 18H34L32 16Z"/></g>`;
+const pin = (x, y) => `<g transform="translate(${x} ${y})" class="ln"><path d="M3 1h5l2 2v4l-2 2H3L1 7V3zM5.500 9V19"/><path d="M14 18h3M20 18h3" stroke-width="3"/></g>`;
+const pump = (x, y) => `<g transform="translate(${x} ${y})" class="ln"><path d="M1.500 20V2H12V20M0 20H13.500M4 5H9.500V9H4ZM12 11H15.500V18H19V7L15.500 3.500"/></g>`;
+const topCar = `<g class="ln" transform="translate(97 180)"><path d="M12 6L17 1H31L36 6V58L31 64H17L12 58ZM16 21L19 15H29L32 21M16 21L18 27H30L32 21M18 27V46M30 27V46M18 46H30L33 53H15ZM12 28H18M30 28H36M12 42H18M30 42H36M16 57L20 60H28L32 57"/><path d="M12 26L1 36" stroke-width="4"/></g>`;
+const ICON = { trip: pin(97, 138) + car(124, 139), pump: car(97, 139) + `<path d="M144 149H153M150 145L154 149L150 153" class="ln"/>` + pump(159, 137), pumpOnly: '' };
 
 export function createCockpit(el, { save, toast }) {
-  let v = {}, hint = {}, msgs = new Set(), full = true, i = 0, j = 0, keep = null, fresh = false, dirty = false, holdT = 0, held = false;
+  let v = {}, hint = {}, msgs = new Set(), full = true, i = 0, j = 0, keep = null, fresh = false, dirty = false, holdT = 0, bootT = 0, held = false;
   const cur = () => SCREENS[i], fld = () => cur().f[j], group = s => { const [a, b] = s.split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (b === undefined ? '' : '.' + b); };
   el.innerHTML = `<div class="ck-top"><button class="icon" data-ck="close" aria-label="Zamknij"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button><input type="date" aria-label="Data odczytu"><button class="ck-save" data-ck="save">Zapisz</button></div>
-  <svg class="cluster" viewBox="42 0 306 332" role="group" aria-label="Zestaw wskaźników"><defs><radialGradient id="face"><stop offset="0" stop-color="#0b0c0e"/><stop offset=".72" stop-color="#101215"/><stop offset="1" stop-color="#1c1f23"/></radialGradient><pattern id="px" width="2" height="2" patternUnits="userSpaceOnUse"><path d="M0 0H2M0 0V2" stroke="#000" stroke-width=".55" opacity=".55"/></pattern></defs>
-    <g>${dial(-42, 160, 148, REV, 7, 1, .25, [0, 1, 2, 3, 4, 5, 6, 7].map(x => [x, x]), 6)}${dial(432, 160, 148, KMH, 250, 20, 10, [10, 30, 50, 70, 90, 110, 130].map(x => [x, x]).concat([[150, 150], [170, 170], [190, 190], [210, 210], [230, 230], [250, 250]]), 0).replace(/stroke-width="(2.2|1)"/g, 'stroke-width="1.400"')}
-    <g class="needle" id="nr"><path d="M-44.500 168L-42 44L-39.500 168Z"/></g><circle cx="-42" cy="160" r="17" fill="#17191c"/><g class="needle" id="ns"><path d="M429.500 168L432 44L434.500 168Z"/></g><circle cx="432" cy="160" r="17" fill="#17191c"/></g>
-    <g id="turnL" class="turn"><path d="M98 13l9-7v4h8v6h-8v4z"/></g><g id="turnR" class="turn"><path d="M292 13l-9-7v4h-8v6h8v4z"/></g>
-    <rect x="91" y="28" width="208" height="198" rx="6" fill="#020203" stroke="#3a3d42" stroke-width="1.500"/>
-    <g id="disp"></g><rect x="92" y="29" width="206" height="196" rx="5" fill="url(#px)" pointer-events="none"/><path d="M92 71H298M92 181H298" stroke="#24272b" stroke-width="2"/>
-    <g id="stop" class="lamp"><rect x="121" y="234" width="66" height="19" rx="8"/><text x="154" y="248.500">STOP</text></g><g id="wr" class="lamp"><rect x="203" y="234" width="66" height="19" rx="8"/><path fill-rule="evenodd" d="M220 238.600a5.400 5.400 0 0 1 8.800 2.900h17.700a2.200 2.200 0 0 1 0 4.400h-17.700a5.400 5.400 0 0 1-8.800 2.900l3.600-2.900v-4.400z"/></g>
-    ${[[152, 'wt'], [238, 'nf']].map(([x, n]) => `<circle cx="${x}" cy="295" r="35" fill="url(#face)" stroke="#54585e" stroke-width="1.200"/>${[0, .25, .5, .75, 1].map(t => `<path d="M${P(x, 304, 34, SMALL(t))}L${P(x, 304, 28, SMALL(t))}" stroke="${n === 'wt' && t === 1 || n === 'nf' && t === 0 ? '#e5484d' : '#d9dbde'}" stroke-width="1.800"/>`).join('')}<g class="needle" id="${n}" style="transform-origin:${x}px 304px"><path d="M${x - 2} 307L${x} 276L${x + 2} 307Z"/></g><circle cx="${x}" cy="304" r="6" fill="#17191c"/>`).join('')}
-    <g transform="translate(144 311) scale(.7)" class="ln dim"><path d="M10 1V11M10 2.500H14M10 6H14M1 14q3-3 5.500 0t5.500 0 5.500 0"/><circle cx="10" cy="13" r="2"/></g><g transform="translate(231 310) scale(.7)" class="dim">${pump(0, 0)}</g>
+  <svg class="cluster" role="group" aria-label="Zestaw wskaźników"><defs><radialGradient id="face"><stop offset="0" stop-color="#131517"/><stop offset=".8" stop-color="#0b0c0e"/><stop offset="1" stop-color="#060708"/></radialGradient><linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".3" stop-color="#9a9d9f"/><stop offset=".55" stop-color="#eceeee"/><stop offset=".8" stop-color="#6d7072"/><stop offset="1" stop-color="#e6e8e8"/></linearGradient>
+    <linearGradient id="pod" x2="0" y2="1"><stop offset="0" stop-color="#1c1e21"/><stop offset=".5" stop-color="#0e0f11"/><stop offset="1" stop-color="#08090a"/></linearGradient><linearGradient id="blue" x2="0" y2="1"><stop offset="0" stop-color="#3a3a86"/><stop offset=".6" stop-color="#30307a"/><stop offset="1" stop-color="#3f4888"/></linearGradient><linearGradient id="alarm" x2="0" y2="1"><stop offset="0" stop-color="#a8160d"/><stop offset=".5" stop-color="#8a0f08"/><stop offset="1" stop-color="#9c130b"/></linearGradient><pattern id="px" width="2" height="2" patternUnits="userSpaceOnUse"><path d="M0 0H2M0 0V2" stroke="#0a0a2a" stroke-width=".5" opacity=".28"/></pattern></defs>
+    <path d="M-430 330Q-440 90-330 40Q195-70 710 40Q830 90 820 330Q815 470 700 485Q195 560-310 485Q-425 470-430 330Z" fill="url(#pod)" stroke="#26292c" stroke-width="2"/>
+    <g id="tacho"></g>${needle('nr', ...C.l)}${speedo()}${needle('ns', ...C.r)}
+    <g class="turn"><path d="M54 26l12-9v5h9v8h-9v5zM336 26l-12-9v5h-9v8h9v5z"/></g>
+    <rect x="86" y="23" width="218" height="232" rx="4" fill="#050507"/><rect id="lcd" x="91" y="28" width="208" height="222" fill="url(#blue)"/><g id="disp"></g><rect x="91" y="28" width="208" height="222" fill="url(#px)" pointer-events="none"/>
+    <g id="stop" class="lamp"><rect x="112" y="276" width="70" height="22" rx="11"/><text x="147" y="292.500">STOP</text></g><g id="wr" class="lamp"><rect x="208" y="276" width="70" height="22" rx="11"/><path fill-rule="evenodd" d="M227 281.600a5.400 5.400 0 0 1 8.800 2.900h20a2.300 2.300 0 0 1 0 4.600h-20a5.400 5.400 0 0 1-8.800 2.900l3.600-2.900v-4.600z"/></g>
+    ${small('w', '<g transform="translate(92 366)" class="ln"><path d="M11 0V14M11 2H16M11 6H16M0 17q3-3 5.500 0t5.500 0 5.500 0 5.500 0M3 13q2-2 4 0M15 13q2-2 4 0"/></g>')}${small('f', pump(278, 364))}
   </svg><p class="ck-pos" aria-live="polite"></p><div class="ck-pad"></div>`;
-  const dt = $('input', el), pad = $('.ck-pad', el), disp = $('#disp', el), turn = (id, a) => { $('#' + id, el).style.transform = `rotate(${a}deg)`; };
+  const dt = $('input', el), pad = $('.ck-pad', el), disp = $('#disp', el), svg = $('.cluster', el), turn = (id, a) => { $('#' + id, el).style.transform = `rotate(${a}deg)`; };
   const show = (k, F) => v[k] !== undefined ? group(v[k]) : hint[k] !== undefined ? group(String(hint[k])) : F.dec === 1 ? '--.-' : '---';
   // jedno pole na wyświetlaczu: wartość z jednostką, wyrównana do prawej
-  function field(n, x, y, size = 22, unit = true) { const F = cur().f[n], on = n === j, has = v[F.k] !== undefined; return `<g data-f="${n}" class="fld ${has ? '' : 'ghost'} ${on ? 'on' : ''}"><rect x="${x - 128}" y="${y - 22}" width="132" height="30" fill="transparent"/><text x="${x}" y="${y}" text-anchor="end" font-size="${size}">${show(F.k, F)}${unit ? `<tspan font-size="${size * .8}" dx="5">${F.u}</tspan>` : ''}</text>${on ? `<path d="M${x - 62} ${y + 6.500}H${x}" class="caret"/>` : ''}</g>`; }
+  function field(n, x, y, size = 30, unit = true) { const F = cur().f[n], on = n === j, has = v[F.k] !== undefined; return `<g data-f="${n}" class="fld ${has ? '' : 'ghost'} ${on ? 'on' : ''}"><rect x="${x - 128}" y="${y - 22}" width="132" height="30" fill="transparent"/><text x="${x}" y="${y}" text-anchor="end" font-size="${size}">${show(F.k, F)}${unit ? `<tspan font-size="${size * .86}" dx="5">${F.u}</tspan>` : ''}</text>${on ? `<path d="M${x - 62} ${y + 6.500}H${x}" class="caret"/>` : ''}</g>`; }
   function draw() {
-    const s = cur(), t = (y, x, z = 17) => `<text x="195" y="${y}" text-anchor="middle" font-size="${z}">${x}</text>`; let o = '';
-    if (s.id === 'odo') o = t(56, 'Przebieg') + field(0, 270, 112, 25) + field(1, 270, 158, 25);
-    else if (s.id === 'srv' || s.id === 'oil') o = t(56, s.name) + field(0, 270, 112, 24) + field(1, 270, 158, 24);
-    else if (s.id === 'fuel') o = t(56, 'Tankowanie') + pump(108, 116) + field(0, 282, 112, 24) + field(1, 282, 158, 24);
-    else if (s.id === 'log') { const L = [...msgs]; if (!L.length) o = t(56, s.name) + t(118, 'Brak komunikatu') + t(142, 'w pamięci'); else { const w = L[L.length - 1].split(' '), l = ['']; for (const x of w) { if ((l[l.length - 1] + ' ' + x).trim().length > 19) l.push(x); else l[l.length - 1] = (l[l.length - 1] + ' ' + x).trim(); } o = t(56, s.name) + l.map((x, n) => t(131 - (l.length - 1) * 12 + n * 24, x, 19)).join(''); } }
-    else o = t(56, s.name) + (ICON[s.ic] || '') + field(0, 288, 142, 24);
-    const od = v.odo ?? hint.odo; o += `<text x="195" y="209" text-anchor="middle" font-size="17" class="${v.odo === undefined ? 'ghost' : ''}">${s.id === 'odo' ? (v.odo === undefined ? 'Przepisz z auta' : 'Zapisz lub przewiń') : s.id === 'log' && msgs.size > 1 ? 'Komunikaty: ' + msgs.size : od !== undefined ? group(String(od)) + ' KM' : '------ KM'}</text>`;
+    const s = cur(), t = (y, x, z = 27) => `<text x="195" y="${y}" text-anchor="middle" font-size="${z}">${x}</text>`, alarm = s.id === 'log' && msgs.size; let o = '';
+    if (s.f.length === 2) o = t(78, s.name) + (s.id === 'fuel' ? pump(102, 118) : '') + field(0, 292, 118, 32) + field(1, 292, 158, 32);
+    else if (alarm) { const L = [...msgs], w = L[L.length - 1].split(' '), l = ['']; for (const x of w) { if ((l[l.length - 1] + ' ' + x).trim().length > 17) l.push(x); else l[l.length - 1] = (l[l.length - 1] + ' ' + x).trim(); } const H = l.length * 27 + 16; o = `<rect x="97" y="${134 - H / 2}" width="196" height="${H}" class="box"/>` + l.map((x, n) => t(143 - (l.length - 1) * 13.5 + n * 27, x)).join('') + (L.length > 1 ? t(232, 'Komunikaty: ' + L.length, 22) : ''); }
+    else if (s.id === 'log') o = t(126, 'Brak komunikatu') + t(156, 'w pamięci');
+    else o = t(126, s.name) + (ICON[s.ic] || '') + field(0, 294, 159);
+    const od = v.odo ?? hint.odo; $('#lcd', el).setAttribute('fill', alarm ? 'url(#alarm)' : 'url(#blue)'); disp.classList.toggle('alarm', !!alarm);
+    if (!alarm) { const sub = s.id === 'odo' ? (v.odo === undefined ? ['Przepisz', 'z auta'] : ['Zapisz lub', 'przewiń']) : [od !== undefined ? group(String(od)) + ' KM' : '------ KM']; o += `<path d="M96 173H294" stroke="#fff" stroke-width="2.500"/>` + topCar + sub.map((x, n) => `<text x="218" y="${220 - (sub.length - 1) * 13 + n * 26}" text-anchor="middle" font-size="24" class="${v.odo === undefined ? 'ghost' : ''}">${x}</text>`).join(''); }
     disp.innerHTML = o; const b = $('.on text', disp)?.getBBox(), c = $('.on .caret', disp); if (c && b?.width) c.setAttribute('d', `M${b.x} ${b.y + b.height + 1}H${b.x + b.width}`);
     const lv = Math.max(0, ...MESSAGES.filter(m => msgs.has(m[0])).map(m => m[1])); $('#stop', el).classList.toggle('on', lv === 2); $('#wr', el).classList.toggle('on', [...msgs].some(m => MESSAGES.find(x => x[0] === m)?.[1] === 1) || !!msgs.size && lv < 2);
     $('.ck-pos', el).textContent = `${i + 1} z ${SCREENS.length} · ${s.name}`;
-    turn('ns', KMH(s.id === 'speed' && v.speed ? Math.min(250, +v.speed) : 0)); turn('nf', SMALL(s.id === 'fuel' && v.liters ? (full ? 1 : .5) : 0));
+    turn('ns', KMH(s.id === 'speed' && v.speed ? Math.min(280, +v.speed) : 0)); turn('nf', SMALL(s.id === 'fuel' && v.liters ? (full ? 1 : .5) : 0));
   }
   const arrows = `<div class="stalk"><button data-ck="up" aria-label="Poprzedni ekran"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button><button data-ck="down" aria-label="Następny ekran"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div>`;
   function keys() {
@@ -75,6 +91,12 @@ export function createCockpit(el, { save, toast }) {
     if (s) v[F.k] = s; else delete v[F.k]; draw();
   }
   const clear = () => { for (const F of cur().f) delete v[F.k]; if (cur().id === 'log') { msgs.clear(); keys(); } dirty = true; draw(); navigator.vibrate?.(30); toast('Ekran wyzerowany'); };
+  // kamera: najpierw cały zestaw wskaźników, potem zbliżenie na wyświetlacz
+  const WIDE = [-440, -40, 1270, 600]; let vb = WIDE, raf = 0;
+  const near = () => { const H = Math.max(294, Math.min(398, 326 * svg.clientHeight / (svg.clientWidth || 1))); return [32, 12, 326, H]; };
+  const view = b => svg.setAttribute('viewBox', (vb = b).map(x => x.toFixed(1)).join(' '));
+  function zoom() { const a = vb, b = near(), t0 = performance.now(); cancelAnimationFrame(raf); (function f(t) { const k = Math.min(1, Math.max(0, (t - t0) / 700)), e = k * k * (3 - 2 * k); view(a.map((x, n) => x + (b[n] - x) * e)); if (k < 1 && el.open) raf = requestAnimationFrame(f); })(t0); }
+  addEventListener('resize', () => { if (el.open && !el.classList.contains('boot')) view(near()); });
   const shut = () => { if (dirty && (Object.keys(v).length || msgs.size) && !confirm('Zamknąć bez zapisywania?')) return; el.close(); };
   async function store() {
     const out = {}; for (const [n, s] of SCREENS.entries()) for (const [q, F] of s.f.entries()) if (v[F.k] !== undefined) { const x = parseFloat(v[F.k]); if (!(x <= F.max)) { go(n, q); return toast(`${s.name}: sprawdź wartość.`); } out[F.k] = x; }
@@ -91,10 +113,10 @@ export function createCockpit(el, { save, toast }) {
   for (const n of ['pointerup', 'pointercancel', 'pointerleave']) pad.addEventListener(n, () => clearTimeout(holdT)); pad.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('keydown', e => { if (e.target === dt) return; if (/^[0-9]$/.test(e.key)) key(e.key); else if (e.key === '.' || e.key === ',') key('.'); else if (e.key === 'Backspace') key('<'); else if (e.key === 'ArrowDown') step(1); else if (e.key === 'ArrowUp') step(-1); else return; e.preventDefault(); });
   el.addEventListener('cancel', e => { e.preventDefault(); shut(); });
-  return { open({ values = {}, hints = {}, date, was = null, screen = 'odo', max } = {}) {
+  return { open({ values = {}, hints = {}, date, was = null, screen = 'odo', max, diesel = true } = {}) {
     v = Object.fromEntries(Object.entries(values).filter(([, x]) => x != null).map(([k, x]) => [k, String(x)])); hint = Object.fromEntries(Object.entries(hints).filter(([, x]) => x != null)); msgs = new Set(); full = true; keep = was; dirty = false; dt.value = date; dt.max = max;
-    el.showModal(); el.classList.add('boot'); go(SCREENS.findIndex(s => s.id === screen)); turn('nr', REV(0)); turn('wt', SMALL(0));
+    const R = revs(diesel); $('#tacho', el).innerHTML = tacho(diesel); el.showModal(); el.classList.add('boot'); cancelAnimationFrame(raf); clearTimeout(bootT); go(SCREENS.findIndex(s => s.id === screen)); turn('nr', R.a(0)); turn('wt', SMALL(0));
     // włączenie zapłonu: wskazówki do końca skali i z powrotem
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) requestAnimationFrame(() => { turn('nr', REV(7)); turn('ns', KMH(250)); turn('wt', SMALL(1)); turn('nf', SMALL(1)); setTimeout(() => { turn('nr', REV(0)); turn('wt', SMALL(0)); draw(); el.classList.remove('boot'); }, 750); }); else el.classList.remove('boot');
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) { view(WIDE); requestAnimationFrame(() => { turn('nr', R.a(R.end)); turn('ns', KMH(280)); turn('wt', SMALL(1)); turn('nf', SMALL(1)); bootT = setTimeout(() => { turn('nr', R.a(0)); turn('wt', SMALL(0)); draw(); el.classList.remove('boot'); zoom(); }, 750); }); } else { el.classList.remove('boot'); view(near()); }
   } };
 }
